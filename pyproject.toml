@@ -1,0 +1,42 @@
+[project]
+name = "kwcapture-mcp"
+version = "0.0.0a1"
+description = "Record one window on KDE Plasma and turn the clip into stills and contact sheets"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.13"
+dependencies = [
+    "av>=19.1.0",
+    "kwcapture",
+    "numpy",
+    "pillow",
+]
+
+[project.scripts]
+kwcapture-mcp = "kwcapture_mcp.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[build-system]
+requires = ["uv_build>=0.9,<1"]
+build-backend = "uv_build"
+
+[tool.uv]
+# kwcapture's helper can see the screen: always compile it from the commit that was read.
+no-binary-package = ["kwcapture"]
+
+[tool.uv.sources]
+kwcapture = { git = "https://github.com/tjandrasg/kwcapture", rev = "c5feafc9b4e878c3736b992f8aa286332848d880" }
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
