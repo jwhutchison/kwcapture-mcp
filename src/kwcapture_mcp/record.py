@@ -20,6 +20,10 @@ MINIMISED_CHECK_SECONDS = 1.0
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)  # HUP: its terminal was closed
 
 
+class AlreadyRunning(ToolError):
+    pass
+
+
 @dataclass(frozen=True)
 class Result:
     path: Path
@@ -96,13 +100,44 @@ def stop_running() -> bool:
     return True
 
 
+def is_running() -> bool:
+    """Only a look, in the kernel's list of locks. Taking the lock to see would get in the key's way."""
+    try:
+        info = os.stat(_lock_path())
+    except FileNotFoundError:
+        return False
+    # 1: FLOCK  ADVISORY  WRITE 1234 00:42:5678 0 EOF, with the device in hexadecimal
+    held = f"{os.major(info.st_dev):02x}:{os.minor(info.st_dev):02x}:{info.st_ino}"
+    lines = Path("/proc/locks").read_text().splitlines()
+    return any(line.split()[1] == "FLOCK" and held in line.split() for line in lines)
+
+
+def stop_with_parent() -> None:
+    """End the recording when standard input closes, which it does however the parent dies."""
+
+    def wait() -> None:
+        while os.read(0, 1024):
+            pass
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    threading.Thread(target=wait, daemon=True).start()
+
+
 def toggle(config: Config, sign: Callable[[str], None] = show_sign) -> Result | None:
     """Record until told to stop, or, if a recording is running, tell it to stop (None)."""
+    try:
+        return start(config, sign)
+    except AlreadyRunning:
+        stop_running()
+        return None
+
+
+def start(config: Config, sign: Callable[[str], None] = show_sign) -> Result:
+    """Record until told to stop. A recording that's already running is left alone."""
     lock = Lock(_lock_path())
     if not lock.take():
         lock.close()
-        stop_running()
-        return None
+        raise AlreadyRunning("a recording is already running; it was left alone")
 
     stop = threading.Event()
     previous = {number: signal.signal(number, lambda *_: stop.set()) for number in STOP_SIGNALS}

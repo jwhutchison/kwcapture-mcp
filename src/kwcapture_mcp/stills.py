@@ -25,9 +25,16 @@ class Crop:
     @classmethod
     def parse(cls, text: str) -> "Crop":
         try:
-            crop = cls(*(float(part) for part in text.split(",")))
-        except (TypeError, ValueError) as error:
-            raise ToolError("a crop is X,Y,WIDTH,HEIGHT as fractions, such as 0.25,0.2,0.5,0.6") from error
+            parts = [float(part) for part in text.split(",")]
+        except ValueError:
+            parts = []
+        return cls.of(parts)
+
+    @classmethod
+    def of(cls, parts: list[float]) -> "Crop":
+        if len(parts) != 4:
+            raise ToolError("a crop is X,Y,WIDTH,HEIGHT as fractions, such as 0.25,0.2,0.5,0.6")
+        crop = cls(*parts)
         inside = crop.x >= 0 and crop.y >= 0 and crop.x + crop.width <= 1.0001 and crop.y + crop.height <= 1.0001
         if not (inside and crop.width > 0 and crop.height > 0):
             raise ToolError("the crop must lie inside the picture: fractions from 0 to 1")
@@ -121,12 +128,16 @@ def write_frames(clip: Path, out_dir: Path, times: list[float], indexes: list[in
     return paths
 
 
+def sheet(clip: Path, times: list[float], indexes: list[int], crop: Crop | None, columns: int | None) -> Image.Image:
+    images = [crop.apply(image) if crop else image for image in clips.read_frames(clip, indexes)]
+    return draw_sheet(images, [times[index] for index in indexes], columns)
+
+
 def write_sheet(
     clip: Path, out_dir: Path, times: list[float], indexes: list[int], crop: Crop | None, columns: int | None
 ) -> Path:
-    images = [crop.apply(image) if crop else image for image in clips.read_frames(clip, indexes)]
+    picture = sheet(clip, times, indexes, crop, columns)
     shown = [times[index] for index in indexes]
-    sheet = draw_sheet(images, shown, columns)
     out_dir.mkdir(parents=True, exist_ok=True)
     # The name says what's on it, so a second sheet of the same clip doesn't replace the first.
     name = f"{clip.stem}-sheet-{shown[0]:.3f}-{shown[-1]:.3f}s-{len(shown)}"
@@ -134,5 +145,5 @@ def write_sheet(
         name += f"-columns-{columns}"
     name += _crop_name(crop)
     path = out_dir / f"{name}.png"
-    sheet.save(path)
+    picture.save(path)
     return path
