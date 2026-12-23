@@ -65,18 +65,22 @@ def list_windows() -> list[kwcapture.Window]:
 
 
 def pick(windows: list[kwcapture.Window], titles: tuple[str, ...]) -> kwcapture.Window:
-    """The one window with exactly one of these titles.
+    """The window with exactly the first of these titles that is open.
 
     kwcapture would settle for a title that only contains the name: a browser tab, say.
     """
     # Spacing is the one thing that may differ: some titles are padded, which can't be seen in a list.
-    wanted = {_spaced(title) for title in titles} - {""}
+    wanted = [spaced for title in titles if (spaced := _spaced(title))]
     if not wanted:
         raise ToolError("no window named: pass --window or set `window` in the configuration")
-    shown = " or ".join(repr(title) for title in sorted(wanted))
-    found = [window for window in windows if _spaced(window.name) in wanted]
-    if not found:
+    for title in wanted:
+        found = [window for window in windows if _spaced(window.name) == title]
+        if found:
+            break
+    else:
+        shown = " or ".join(repr(title) for title in wanted)
         raise ToolError(f"no window is titled {shown} (`kwcapture-mcp windows` lists the titles)")
+    shown = repr(title)
     if len(found) > 1:
         raise ToolError(f"{len(found)} windows are titled {shown}; close all but one")
     if not found[0].id:

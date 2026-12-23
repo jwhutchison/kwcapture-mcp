@@ -7,7 +7,7 @@
 key = "Meta+Alt+Print"
 
 # The window to record: its exact title, as `kwcapture-mcp windows` prints it.
-# For a program whose title varies, a list: ["My Game", "My Game (debug)"]
+# Or a list, of which the first that is open is recorded: ["My Game", "My Game (debug)"]
 window = "My Game"
 
 # Where clips and pictures go. A full path, or one from your home folder.

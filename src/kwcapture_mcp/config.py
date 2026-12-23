@@ -13,7 +13,7 @@ class Config:
     """What the file may set. Every setting has a default except the window."""
 
     key: str = "Meta+Alt+Print"
-    window: tuple[str, ...] = ()  # titles; the one that is open gets recorded
+    window: tuple[str, ...] = ()  # titles; the first that is open gets recorded
     clips_dir: Path = Path("~/Videos/kwcapture-mcp")
     max_seconds: float = 60.0
     fps: int = 60

@@ -167,11 +167,12 @@ def test_only_an_exact_title_matches():
     assert window.pick(windows, ("Play",)).id == "{2}"
 
 
-def test_any_of_several_titles_will_do_but_only_one_window():
+def test_the_first_title_that_is_open_wins():
     preview = fake_window("Play  Preview", "{2}")
     assert window.pick([preview], ("Play", "Play Preview")).id == "{2}"
+    assert window.pick([preview, fake_window("Play")], ("Play", "Play Preview")).id == "{1}"
     with pytest.raises(ToolError):
-        window.pick([preview, fake_window("Play")], ("Play", "Play Preview"))
+        window.pick([preview, preview, fake_window("Play")], ("Play Preview", "Play"))
     with pytest.raises(ToolError):
         window.pick([preview], ())
 
