@@ -124,7 +124,8 @@ The last two are missing until you turn them on in the settings, with `allow_rec
 
 ### What Claude may do
 
-- **It asks on your desktop,** with a notification that says what for. Only pressing "Allow once"
+- **It asks on your desktop,** with a Plasma notification that says what for. It isn't shown in
+  Claude Code or on a phone, so away from the desktop the answer is no. Only pressing "Allow once"
   is a yes. No answer within a minute, closing it, or having no way to show it is a no. No setting
   skips the question, and it doesn't depend on Claude's own permission prompts, which can be set
   to approve by themselves.
@@ -143,6 +144,10 @@ The last two are missing until you turn them on in the settings, with `allow_rec
 **What this doesn't stop:** a Claude that may run shell commands can run `kwcapture-mcp record` or
 edit your settings there, as any program you run can. Those go by Claude's own permission
 prompts, not by this question. If you let it run commands without asking, that's a way round.
+
+**Deleting a clip doesn't delete what Claude has already seen.** The pictures stay in the
+conversation, and Claude Code also keeps copies of them on disk with its transcripts, under
+`~/.claude` or wherever its settings are.
 
 Text in a recorded window reaches Claude as well, and could be written to mislead it.
 
