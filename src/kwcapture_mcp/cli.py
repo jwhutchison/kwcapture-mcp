@@ -1,0 +1,123 @@
+"""The commands. Each one parses its arguments, calls a function and prints the result."""
+
+import argparse
+import dataclasses
+import sys
+from pathlib import Path
+
+from . import ToolError, clips, config, record, stills
+
+
+def _toggle(args: argparse.Namespace, settings: config.Config) -> None:
+    changes = {
+        "window": (args.window,) if args.window is not None else None,
+        "max_seconds": args.max_seconds,
+        "fps": args.fps,
+    }
+    settings = dataclasses.replace(settings, **{name: value for name, value in changes.items() if value is not None})
+    if settings.max_seconds <= 0 or settings.fps <= 0:
+        raise ToolError("--max-seconds and --fps must be above zero")
+    try:
+        result = record.toggle(settings)
+    except ToolError as error:
+        # Bound to a key there's no terminal to read.
+        record.show_sign(f"Not recording: {error}", "dialog-error")
+        raise
+    if result is None:
+        print("stopping the recording")
+        return
+    rate = (result.frames - 1) / result.seconds if result.seconds else 0
+    print(result.path)
+    print(
+        f"{result.frames} frames in {result.seconds:.2f} s ({rate:.1f} a second), {result.dropped} dropped; "
+        f"ended: {result.why}",
+        file=sys.stderr,
+    )
+
+
+def _windows(args: argparse.Namespace, settings: config.Config) -> None:
+    from . import window
+
+    for found in window.list_windows():
+        print(f"{found.width}x{found.height}\t{found.app_id}\t{found.name.strip()}")
+
+
+def _authorise(args: argparse.Namespace, settings: config.Config) -> None:
+    from . import window
+
+    print(f"wrote {window.authorise()}")
+
+
+def _revoke(args: argparse.Namespace, settings: config.Config) -> None:
+    from . import window
+
+    for path in window.revoke():
+        print(f"removed {path}")
+
+
+def _chosen(args: argparse.Namespace, settings: config.Config) -> tuple[Path, list[float], list[int]]:
+    clip = clips.find(settings.clips_dir, args.clip)
+    if args.image_fps <= 0:
+        raise ToolError("--image-fps must be above zero")
+    times = clips.frame_times(clip, args.image_fps)
+    return clip, times, stills.pick(times, args.start, args.end, args.count, args.every)
+
+
+def _frames(args: argparse.Namespace, settings: config.Config) -> None:
+    clip, times, indexes = _chosen(args, settings)
+    for path in stills.write_frames(clip, args.out or settings.clips_dir, times, indexes, args.crop):
+        print(path)
+
+
+def _sheet(args: argparse.Namespace, settings: config.Config) -> None:
+    clip, times, indexes = _chosen(args, settings)
+    print(stills.write_sheet(clip, args.out or settings.clips_dir, times, indexes, args.crop, args.columns))
+
+
+def _crop(text: str) -> stills.Crop:
+    try:
+        return stills.Crop.parse(text)
+    except ToolError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="kwcapture-mcp", description="Record one window and look at the clip.")
+    commands = parser.add_subparsers(required=True, metavar="command")
+
+    toggle = commands.add_parser("toggle", help="start recording the window, or stop the recording that's running")
+    toggle.add_argument("--window", help="its exact title (default: from the configuration)")
+    toggle.add_argument("--max-seconds", type=float, help="stop by itself after this long")
+    toggle.add_argument("--fps", type=int, help="frames a second to ask for")
+    toggle.set_defaults(run=_toggle)
+
+    commands.add_parser("windows", help="list window sizes, programs and titles").set_defaults(run=_windows)
+    commands.add_parser("authorise", help="let the helper capture (once)").set_defaults(run=_authorise)
+    commands.add_parser("revoke", help="take that back").set_defaults(run=_revoke)
+
+    picking = argparse.ArgumentParser(add_help=False)
+    picking.add_argument("clip", help="a path, a clip's name, a folder of numbered images, or `last`")
+    picking.add_argument("--from", dest="start", type=float, default=0, metavar="SECONDS")
+    picking.add_argument("--to", dest="end", type=float, metavar="SECONDS")
+    amount = picking.add_mutually_exclusive_group()
+    amount.add_argument("--count", type=int, default=12, help="this many, evenly spread (default 12)")
+    amount.add_argument("--every", type=float, metavar="SECONDS", help="one each so many seconds")
+    picking.add_argument("--crop", type=_crop, metavar="X,Y,W,H", help="only this part, as fractions of the picture")
+    picking.add_argument("--image-fps", type=float, default=30, help="rate of a folder of images (default 30)")
+    picking.add_argument("--out", type=Path, metavar="FOLDER", help="where to write (default: the clips folder)")
+
+    commands.add_parser("frames", parents=[picking], help="write single frames").set_defaults(run=_frames)
+    sheet = commands.add_parser("sheet", parents=[picking], help="write one picture with many frames on it")
+    sheet.add_argument("--columns", type=int, help="default: whatever makes the frames largest")
+    sheet.set_defaults(run=_sheet)
+    return parser
+
+
+def main() -> int:
+    args = _parser().parse_args()
+    try:
+        args.run(args, config.load())
+    except (ToolError, OSError) as error:
+        print(f"kwcapture-mcp: {error}", file=sys.stderr)
+        return 1
+    return 0

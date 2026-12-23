@@ -1,0 +1,281 @@
+"""What can be tested without a screen. Every picture is made here."""
+
+import threading
+from datetime import datetime
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from kwcapture_mcp import ToolError, clips, config, record, stills, window
+
+
+def picture(shade: int, width: int = 64, height: int = 48) -> np.ndarray:
+    return np.full((height, width, 4), shade, np.uint8)
+
+
+def write_clip(path, times, width=64, height=48):
+    writer = clips.Writer(path, width, height, 60)
+    for index, seconds in enumerate(times):
+        writer.add(seconds, picture(index * 20, width, height))
+    writer.close()
+    return path
+
+
+# Picking frames
+
+
+def test_count_spreads_evenly_and_includes_both_ends():
+    times = [index / 10 for index in range(11)]
+    assert stills.pick(times, 0, None, 3, None) == [0, 5, 10]
+    assert stills.pick(times, 0.2, 0.6, 2, None) == [2, 6]
+
+
+def test_every_uses_real_times_when_frames_are_uneven():
+    assert stills.pick([0, 0.1, 0.5, 0.52, 1.0], 0, None, None, 0.5) == [0, 2, 4]
+
+
+def test_no_frame_is_taken_twice():
+    assert stills.pick([0, 0.1], 0, None, 12, None) == [0, 1]
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "count", "every"),
+    [(5, None, 3, None), (0.5, 0.2, 3, None), (0, None, 0, None), (0, None, None, 0), (0, None, None, 0.0001)],
+)
+def test_impossible_choices_are_refused(start, end, count, every):
+    with pytest.raises(ToolError):
+        stills.pick([0, 0.5, 1], start, end, count, every)
+
+
+# Sheets
+
+
+@pytest.mark.parametrize("count", [1, 2, 5, 12, 30])
+@pytest.mark.parametrize("size", [(1920, 1080), (600, 1000)])
+def test_a_sheet_stays_within_its_edge(count, size):
+    across, width, height = stills.layout(count, *size, None)
+    down = -(-count // across)
+    assert across * (width + stills.GAP) - stills.GAP <= stills.SHEET_EDGE
+    assert down * (height + stills.GAP) - stills.GAP <= stills.SHEET_EDGE
+    assert width / height == pytest.approx(size[0] / size[1], rel=0.03)
+
+
+def test_small_frames_are_not_blown_up():
+    assert stills.layout(1, 100, 50, None) == (1, 100, 50)
+
+
+def test_too_many_frames_are_refused():
+    with pytest.raises(ToolError):
+        stills.layout(5000, 1920, 1080, None)
+
+
+def test_frames_are_drawn_in_reading_order():
+    images = [Image.new("RGB", (200, 100), (shade, shade, shade)) for shade in (50, 100, 150, 200)]
+    sheet = stills.draw_sheet(images, [0, 1, 2, 3], columns=2)
+    centres = [(150, 80), (354, 80), (150, 184), (354, 184)]
+    assert [sheet.getpixel(centre)[0] for centre in centres] == [50, 100, 150, 200]
+
+
+def test_crop():
+    assert stills.Crop.parse("0.5,0,0.5,1").apply(Image.new("RGB", (100, 40))).size == (50, 40)
+    for bad in ("1,2", "a,b,c,d", "0.6,0,0.5,1", "0,0,0,1", "-0.1,0,0.5,1", "nan,0,1,1"):
+        with pytest.raises(ToolError):
+            stills.Crop.parse(bad)
+
+
+# Clips
+
+
+def test_a_clip_keeps_each_frames_time(tmp_path):
+    clip = write_clip(tmp_path / "a.mkv", [100.0, 100.016, 100.5, 101.25])
+    assert clips.frame_times(clip) == pytest.approx([0, 0.016, 0.5, 1.25], abs=0.001)
+    shades = [image.getpixel((30, 20))[0] for image in clips.read_frames(clip, [1, 3])]
+    assert shades == pytest.approx([20, 60], abs=4)
+
+
+def test_many_frames_come_back_in_order(tmp_path):
+    clip = write_clip(tmp_path / "a.mkv", [index / 60 for index in range(12)])
+    shades = [image.getpixel((30, 20))[0] for image in clips.read_frames(clip, list(range(12)))]
+    assert shades == pytest.approx([index * 20 for index in range(12)], abs=4)
+
+
+def test_odd_sizes_lose_a_row_and_a_column(tmp_path):
+    clip = write_clip(tmp_path / "a.mkv", [0, 1], 65, 49)
+    assert next(clips.read_frames(clip, [0])).size == (64, 48)
+
+
+def test_an_empty_clip_leaves_nothing(tmp_path):
+    write_clip(tmp_path / "a.mkv", [])
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_last_ignores_unfinished_clips(tmp_path):
+    with pytest.raises(ToolError):
+        clips.find(tmp_path, "last")
+    clip = write_clip(tmp_path / "a.mkv", [0, 1])
+    (tmp_path / "b.mkv.part").touch()
+    assert clips.find(tmp_path, "last") == clip == clips.find(tmp_path, "a")
+    with pytest.raises(ToolError):
+        clips.find(tmp_path, "missing")
+
+
+def test_names(tmp_path):
+    now = datetime(2026, 1, 2, 3, 4, 5)
+    path = clips.new_path(tmp_path, "My/Window: ../x", now)
+    assert path == tmp_path / "20260102-030405-my-window-x.mkv"
+    path.touch()
+    assert clips.new_path(tmp_path, "My/Window: ../x", now).name == "20260102-030405-my-window-x-2.mkv"
+
+
+def test_a_folder_of_images_is_a_clip(tmp_path):
+    for index in (0, 9, 10, 100):
+        Image.new("RGB", (40, 30), (index, 0, 0)).save(tmp_path / f"Frame{index}.png")
+    assert clips.frame_times(tmp_path, 10) == [0, 0.1, 0.2, 0.3]
+    assert [image.getpixel((0, 0))[0] for image in clips.read_frames(tmp_path, [1, 2, 3])] == [9, 10, 100]
+
+
+def test_something_else_is_not_a_clip(tmp_path):
+    (tmp_path / "a.mkv").write_text("not a video")
+    with pytest.raises(ToolError):
+        clips.frame_times(tmp_path / "a.mkv")
+
+
+def test_stills_are_written_where_asked(tmp_path):
+    clip = write_clip(tmp_path / "a.mkv", [0, 0.5, 1])
+    times = clips.frame_times(clip)
+    out = tmp_path / "out"
+    names = [path.name for path in stills.write_frames(clip, out, times, [0, 2], None)]
+    assert names == ["0000.000s.png", "0001.000s.png"]
+    whole = stills.write_sheet(clip, out, times, [0, 1, 2], None, None)
+    part = stills.write_sheet(clip, out, times, [0, 1, 2], stills.Crop(0, 0, 0.5, 0.5), None)
+    assert whole != part and whole.is_file() and part.is_file()
+
+
+# Choosing the window
+
+
+def fake_window(name, id="{1}", minimized=False):
+    return SimpleNamespace(name=name, id=id, minimized=minimized)
+
+
+def test_only_an_exact_title_matches():
+    windows = [fake_window("Play - Browser"), fake_window("Play ", "{2}"), fake_window("play", "{3}")]
+    assert window.pick(windows, ("Play",)).id == "{2}"
+
+
+def test_any_of_several_titles_will_do_but_only_one_window():
+    preview = fake_window("Play  Preview", "{2}")
+    assert window.pick([preview], ("Play", "Play Preview")).id == "{2}"
+    with pytest.raises(ToolError):
+        window.pick([preview, fake_window("Play")], ("Play", "Play Preview"))
+    with pytest.raises(ToolError):
+        window.pick([preview], ())
+
+
+@pytest.mark.parametrize(
+    ("windows", "name"),
+    [
+        ([fake_window("Play - Browser")], "Play"),
+        ([fake_window("")], ""),
+        ([fake_window("")], "  "),
+        ([fake_window("Play"), fake_window("Play", "{2}")], "Play"),
+        ([fake_window("Play", minimized=True)], "Play"),
+        ([fake_window("Play", id="")], "Play"),
+    ],
+)
+def test_anything_else_is_refused(windows, name):
+    with pytest.raises(ToolError):
+        window.pick(windows, (name,))
+
+
+def test_without_a_handle_nothing_is_captured(monkeypatch):
+    monkeypatch.setattr(window, "helper", lambda: "/nowhere")
+    monkeypatch.setattr(window._desktop, "is_installed", lambda path: True)
+    monkeypatch.setattr(window.kwcapture, "Capture", lambda **_: pytest.fail("captured"))
+    with pytest.raises(ToolError):
+        next(window.frames(fake_window("Play", id=""), 60))
+
+
+# Recording
+
+
+def source(count, size=(64, 48), then=None):
+    for index in range(count):
+        yield window.Frame(index / 60, picture(index % 200, *size))
+    if then:
+        yield from then()
+
+
+def test_a_recording_is_kept_when_the_window_goes(tmp_path):
+    def gone():
+        raise ToolError("gone")
+        yield
+
+    result = record.record(source(5, then=gone), tmp_path / "a.mkv", config.Config(), threading.Event())
+    assert (result.frames, result.why) == (5, "gone")
+    assert len(clips.frame_times(result.path)) == 5
+
+
+def test_a_recording_ends_when_the_window_changes_size(tmp_path):
+    frames = source(3, then=lambda: source(3, (80, 48)))
+    result = record.record(frames, tmp_path / "a.mkv", config.Config(), threading.Event())
+    assert (result.frames, result.why) == (3, "the window changed size")
+
+
+def endless():
+    pause = threading.Event()
+    index = 0
+    while True:
+        yield window.Frame(index / 100, picture(index % 200))
+        index += 1
+        pause.wait(0.01)
+
+
+def test_a_recording_stops_by_itself(tmp_path):
+    result = record.record(endless(), tmp_path / "a.mkv", config.Config(max_seconds=0.2), threading.Event())
+    assert result.why == "the 0.2 s limit" and result.path.is_file()
+
+
+def test_a_recording_stops_when_told(tmp_path):
+    stop = threading.Event()
+    threading.Timer(0.1, stop.set).start()
+    assert record.record(endless(), tmp_path / "a.mkv", config.Config(), stop).why == "stopped"
+
+
+def test_a_recording_stops_when_minimised(tmp_path, monkeypatch):
+    monkeypatch.setattr(record, "MINIMISED_CHECK_SECONDS", 0.05)
+    result = record.record(endless(), tmp_path / "a.mkv", config.Config(), threading.Event(), lambda: True)
+    assert result.why == "the window was minimised"
+
+
+def test_only_one_recording_at_a_time(tmp_path):
+    first, second = record.Lock(tmp_path / "lock"), record.Lock(tmp_path / "lock")
+    assert first.take() and not second.take()
+    assert second.holder() == record.os.getpid()
+    first.release()
+    assert second.holder() is None and second.take()
+
+
+# Settings
+
+
+def test_settings(tmp_path):
+    path = tmp_path / "config.toml"
+    assert config.load(path).max_seconds == 60
+    path.write_text('window = "Play"\nclips_dir = "~/clips"\nfps = 30\n')
+    loaded = config.load(path)
+    assert (loaded.window, loaded.fps, loaded.clips_dir.is_absolute()) == (("Play",), 30, True)
+    path.write_text('window = ["Play", "Other"]')
+    assert config.load(path).window == ("Play", "Other")
+
+
+@pytest.mark.parametrize(
+    "text", ["colour = 1", "fps = 0", 'fps = "60"', "fps = true", "window = 3", "window = [3]", "clips_dir = 'x'", "="]
+)
+def test_bad_settings_are_refused(tmp_path, text):
+    path = tmp_path / "config.toml"
+    path.write_text(text)
+    with pytest.raises(ToolError):
+        config.load(path)
