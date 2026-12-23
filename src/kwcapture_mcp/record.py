@@ -101,12 +101,29 @@ def stop_running() -> bool:
 
 
 def is_running() -> bool:
-    lock = Lock(_lock_path())
-    if lock.take():
-        lock.release()
+    """Only a look. It never puts this process's id in the lock, where the key would find it and signal it."""
+    try:
+        with open(_lock_path()) as file:
+            if not file.read().strip():
+                return False
+            # An id is left behind by a recorder that was killed; the kernel has let go of its lock.
+            fcntl.flock(file, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return False
+    except FileNotFoundError:
         return False
-    lock.close()
-    return True
+    except BlockingIOError:
+        return True
+
+
+def stop_with_parent() -> None:
+    """End the recording when standard input closes, which it does however the parent dies."""
+
+    def wait() -> None:
+        while os.read(0, 1024):
+            pass
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    threading.Thread(target=wait, daemon=True).start()
 
 
 def toggle(config: Config, sign: Callable[[str], None] = show_sign) -> Result | None:

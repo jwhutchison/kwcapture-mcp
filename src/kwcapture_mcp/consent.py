@@ -20,8 +20,10 @@ async def ask(question: str, detail: str) -> None:
     can answer it.
     """
     command = ["notify-send", "--app-name=kwcapture-mcp", "--icon=media-record", "--urgency=critical", "--wait"]
-    # Titles come from other programs, and the text of a notification may hold markup.
-    command += [f"--action={ALLOW}=Allow once", "--action=deny=Don't allow", "--", question, html.escape(detail)]
+    # Titles come from other programs. The text of a notification may hold markup, and notify-send
+    # expands backslashes in it, which could bring markup back.
+    detail = html.escape(detail).replace("\\", "\\\\")
+    command += [f"--action={ALLOW}=Allow once", "--action=deny=Don't allow", "--", question, detail]
     try:
         asking = subprocess.Popen(
             command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True

@@ -6,6 +6,7 @@ What it may do is narrower than the commands (docs/decisions.md, "What Claude ma
 import functools
 import inspect
 import io
+import os
 import signal
 import subprocess
 import sys
@@ -192,12 +193,22 @@ async def record_window(
     await consent.ask(f"Let Claude record for {seconds:g} s?", f"Only this window: {title.strip()}")
     # The window they were shown, even if another of the configured titles has opened since. In a process
     # of its own, since the key stops a recording by signalling whichever process makes it.
-    command = [sys.executable, "-m", "kwcapture_mcp.cli", "record", f"--window={title}", f"--max-seconds={seconds}"]
-    recording = subprocess.Popen(
-        command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
-    )
-    # If Claude is interrupted or closed, the recording stops, and the clip is kept.
-    path, notes = await consent.finished(recording, signal.SIGTERM)
+    # -P: without it Python would import from the folder Claude was opened in.
+    command = [sys.executable, "-P", "-m", "kwcapture_mcp.cli", "record", "--with-parent"]
+    command += [f"--window={title}", f"--max-seconds={seconds}"]
+    # The recorder stops when this pipe closes, so it can't outlive the server, even one that's killed.
+    theirs, ours = os.pipe()
+    try:
+        try:
+            recording = subprocess.Popen(
+                command, stdin=theirs, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+            )
+        finally:
+            os.close(theirs)
+        # If Claude is interrupted or closed, the recording stops, and the clip is kept.
+        path, notes = await consent.finished(recording, signal.SIGTERM)
+    finally:
+        os.close(ours)
     if recording.returncode != 0:
         raise ToolError(notes.strip().removeprefix("kwcapture-mcp: ") or "the recording failed")
     return f"{path.strip().rpartition('/')[2]}\n{notes.strip()}"

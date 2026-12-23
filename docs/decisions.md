@@ -54,6 +54,8 @@ manager, by mistake or because some text told it to.
   recorder is given that title.
 - The server recording in its own process would mean the key kills the server, so it starts
   `kwcapture-mcp record`. That command never stops a recording, so a call can't end the user's own.
+- The recorder watches a pipe from the server and stops when it closes, so it can't outlive a server
+  that crashed or was killed.
 - Clips are matched against a listing of the folder, never joined into a path.
 
 **Clips are deleted only by name and with a yes.** A long session fills the disk at about a

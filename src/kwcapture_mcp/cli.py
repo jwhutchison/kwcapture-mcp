@@ -37,6 +37,8 @@ def _toggle(args: argparse.Namespace) -> None:
 
 
 def _record(args: argparse.Namespace) -> None:
+    if args.with_parent:
+        record.stop_with_parent()
     _report(record.start(_recording_settings(args)))
 
 
@@ -131,7 +133,9 @@ def _parser() -> argparse.ArgumentParser:
     toggle = "start recording the window, or stop the recording that's running"
     commands.add_parser("toggle", parents=[recording], help=toggle).set_defaults(run=_toggle)
     start = "start recording the window, and never stop one that's running"
-    commands.add_parser("record", parents=[recording], help=start).set_defaults(run=_record)
+    only_start = commands.add_parser("record", parents=[recording], help=start)
+    only_start.add_argument("--with-parent", action="store_true", help="stop when standard input closes")
+    only_start.set_defaults(run=_record)
 
     commands.add_parser("serve", help="the MCP server, on stdin and stdout").set_defaults(run=_serve)
 

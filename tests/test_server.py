@@ -175,6 +175,8 @@ async def test_a_title_cannot_dress_up_the_question(setup):
     made = setup(answer="allow-once")
     await consent.ask("?", "<b>Fine</b>")
     assert "&lt;b&gt;" in made.asked.read_text()
+    await consent.ask("?", r"C:\new \074b\076")
+    assert r"C:\\new \\074b\\076" in made.asked.read_text()
 
 
 async def test_a_refused_recording_never_starts(setup, monkeypatch):
@@ -194,7 +196,7 @@ async def test_an_allowed_recording_is_of_the_window_shown(setup, monkeypatch, t
     result = await call("record", seconds=5)
     assert result.content[0].text.startswith("a.mkv")
     told = (tmp_path / "told").read_text().splitlines()
-    assert told[2:] == ["record", "--window=Play", "--max-seconds=5.0"]
+    assert told == ["-P", "-m", "kwcapture_mcp.cli", "record", "--with-parent", "--window=Play", "--max-seconds=5.0"]
 
 
 @pytest.mark.parametrize("seconds", [0, -1, 61, "NaN"])
@@ -216,6 +218,15 @@ async def test_a_running_recording_is_left_alone(setup):
         lock.release()
     assert "already running" in result.content[0].text
     assert not made.asked.exists()
+
+
+async def test_looking_for_a_recording_leaves_no_id_to_signal(setup, tmp_path):
+    setup()
+    path = tmp_path / "kwcapture-mcp.lock"
+    assert not record.is_running()
+    path.write_text("999999")  # left by a recorder that was killed
+    assert not record.is_running()
+    assert path.read_text() == "999999"
 
 
 async def test_permission_taken_back_counts_at_once(setup):
