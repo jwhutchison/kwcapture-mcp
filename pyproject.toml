@@ -1,16 +1,19 @@
 [project]
 name = "kwcapture-mcp"
-version = "0.0.0a1"
+version = "0.0.0a2"
 description = "Record one window on KDE Plasma and turn the clip into stills and contact sheets"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.13"
 dependencies = [
+    "anyio",
     "av>=19.1.0",
     "kwcapture",
+    "mcp>=2.4,<3",
     "numpy",
     "pillow",
+    "pydantic",
 ]
 
 [project.scripts]

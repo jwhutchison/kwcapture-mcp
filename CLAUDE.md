@@ -8,6 +8,8 @@ says how it's used, `docs/decisions.md` why it's built this way.
 - The attribution to kwcapture and the warranty notice stay at the top of the README.
 - `window.py` is the only module that touches kwcapture, and its guards stay: exact title, never
   the whole screen, no permission given as a side effect.
+- `consent.py` stays: the server asks at every `record` and `list_windows`, no setting skips it, and
+  `record` never gets a window argument. The notice about it stays at the top of the README.
 - Read kwcapture's changes before moving its pinned commit.
 - uv for everything, never pip. `uv run pytest`, and `uv run ruff format .` and
   `uv run ruff check .`, pass before a commit. Docs change in the same commit as the code.

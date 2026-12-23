@@ -20,6 +20,10 @@ MINIMISED_CHECK_SECONDS = 1.0
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)  # HUP: its terminal was closed
 
 
+class AlreadyRunning(ToolError):
+    pass
+
+
 @dataclass(frozen=True)
 class Result:
     path: Path
@@ -96,13 +100,30 @@ def stop_running() -> bool:
     return True
 
 
+def is_running() -> bool:
+    lock = Lock(_lock_path())
+    if lock.take():
+        lock.release()
+        return False
+    lock.close()
+    return True
+
+
 def toggle(config: Config, sign: Callable[[str], None] = show_sign) -> Result | None:
     """Record until told to stop, or, if a recording is running, tell it to stop (None)."""
+    try:
+        return start(config, sign)
+    except AlreadyRunning:
+        stop_running()
+        return None
+
+
+def start(config: Config, sign: Callable[[str], None] = show_sign) -> Result:
+    """Record until told to stop. A recording that's already running is left alone."""
     lock = Lock(_lock_path())
     if not lock.take():
         lock.close()
-        stop_running()
-        return None
+        raise AlreadyRunning("a recording is already running; it was left alone")
 
     stop = threading.Event()
     previous = {number: signal.signal(number, lambda *_: stop.set()) for number in STOP_SIGNALS}

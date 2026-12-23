@@ -33,6 +33,20 @@ def _toggle(args: argparse.Namespace) -> None:
     if result is None:
         print("stopping the recording")
         return
+    _report(result)
+
+
+def _record(args: argparse.Namespace) -> None:
+    _report(record.start(_recording_settings(args)))
+
+
+def _serve(args: argparse.Namespace) -> None:
+    from . import server
+
+    server.serve()
+
+
+def _report(result: record.Result) -> None:
     rate = (result.frames - 1) / result.seconds if result.seconds else 0
     print(result.path)
     print(
@@ -110,11 +124,16 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="kwcapture-mcp", description="Record one window and look at the clip.")
     commands = parser.add_subparsers(required=True, metavar="command")
 
-    toggle = commands.add_parser("toggle", help="start recording the window, or stop the recording that's running")
-    toggle.add_argument("--window", help="its exact title (default: from the configuration)")
-    toggle.add_argument("--max-seconds", type=float, help="stop by itself after this long")
-    toggle.add_argument("--fps", type=int, help="frames a second to ask for")
-    toggle.set_defaults(run=_toggle)
+    recording = argparse.ArgumentParser(add_help=False)
+    recording.add_argument("--window", help="its exact title (default: from the configuration)")
+    recording.add_argument("--max-seconds", type=float, help="stop by itself after this long")
+    recording.add_argument("--fps", type=int, help="frames a second to ask for")
+    toggle = "start recording the window, or stop the recording that's running"
+    commands.add_parser("toggle", parents=[recording], help=toggle).set_defaults(run=_toggle)
+    start = "start recording the window, and never stop one that's running"
+    commands.add_parser("record", parents=[recording], help=start).set_defaults(run=_record)
+
+    commands.add_parser("serve", help="the MCP server, on stdin and stdout").set_defaults(run=_serve)
 
     commands.add_parser("windows", help="list window sizes, programs and titles").set_defaults(run=_windows)
     commands.add_parser("bind", help="put toggle on the configured key").set_defaults(run=_bind)
@@ -148,3 +167,7 @@ def main() -> int:
         print(f"kwcapture-mcp: {error}", file=sys.stderr)
         return 1
     return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

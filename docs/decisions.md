@@ -40,4 +40,20 @@ focus, and it isn't part of the recorded window.
 without it being shrunk.
 
 **Functions first.** `record`, `clips` and `stills` do the work and raise `ToolError`; `cli.py`
-only parses and prints. An MCP server is meant to be a second thin layer.
+only parses and prints. `server.py` is a second thin layer.
+
+**What Claude may do is narrower than the commands.** The fear is a model that records a password
+manager, by mistake or because some text told it to.
+
+- `record` and `list_windows` are off by default, and ask at every call (`consent.py`).
+- The question is the server's own, on the desktop. A client's permission prompt can be set to
+  approve by itself, and an MCP elicitation can be answered by the client.
+- A notification and not a dialog: it doesn't take the focus, so an Enter meant for another program
+  can't be a yes. Critical, so it doesn't expire and shows in Do Not Disturb.
+- `record` has no window argument. The question shows the title that will be recorded, and the
+  recorder is given that title.
+- The server recording in its own process would mean the key kills the server, so it starts
+  `kwcapture-mcp record`. That command never stops a recording, so a call can't end the user's own.
+- Clips are matched against a listing of the folder, never joined into a path.
+
+**The server sends JPEG.** The same sheet as PNG can be several megabytes.

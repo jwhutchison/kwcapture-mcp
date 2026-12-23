@@ -29,13 +29,29 @@ def new_path(clips_dir: Path, window: str, now: datetime) -> Path:
     return path
 
 
+def in_folder(clips_dir: Path) -> list[Path]:
+    """The finished clips in the clips folder itself, newest first. No links: they can lead elsewhere."""
+    found = [path for path in clips_dir.glob(f"*{CLIP_SUFFIX}") if path.is_file() and not path.is_symlink()]
+    return sorted(found, key=lambda path: (path.stat().st_mtime_ns, path.name), reverse=True)
+
+
+def named(clips_dir: Path, name: str) -> Path:
+    """A clip in the clips folder and nowhere else, by name, or `last` for the newest."""
+    found = in_folder(clips_dir)
+    if not found:
+        raise ToolError(f"no clips in {clips_dir}")
+    if name == "last":
+        return found[0]
+    for path in found:
+        if name in (path.name, path.stem):
+            return path
+    raise ToolError(f"no clip named {name!r}")
+
+
 def find(clips_dir: Path, name: str) -> Path:
     """A clip by path, by its name in the clips folder, or `last` for the newest."""
     if name == "last":
-        clips = [path for path in clips_dir.glob(f"*{CLIP_SUFFIX}") if path.is_file()]
-        if not clips:
-            raise ToolError(f"no clips in {clips_dir}")
-        return max(clips, key=lambda path: (path.stat().st_mtime_ns, path.name))
+        return named(clips_dir, name)
     for path in (Path(name).expanduser(), clips_dir / name, clips_dir / f"{name}{CLIP_SUFFIX}"):
         if path.exists():
             return path

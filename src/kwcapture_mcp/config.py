@@ -17,6 +17,9 @@ class Config:
     clips_dir: Path = Path("~/Videos/kwcapture-mcp")
     max_seconds: float = 60.0
     fps: int = 60
+    # For the MCP server. With these on, it still asks at every call.
+    allow_record: bool = False
+    allow_list_windows: bool = False
 
 
 def config_path() -> Path:
@@ -49,6 +52,10 @@ def load(path: Path | None = None) -> Config:
             raise ToolError(f"{path}: {name} must be a number above zero")
     if not isinstance(values.get("fps", 1), int):
         raise ToolError(f"{path}: fps must be a whole number")
+
+    for name in ("allow_record", "allow_list_windows"):
+        if not isinstance(values.get(name, False), bool):
+            raise ToolError(f"{path}: {name} must be true or false")
 
     if "key" in values:
         if not isinstance(values["key"], str):

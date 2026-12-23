@@ -18,3 +18,8 @@ max_seconds = 60
 
 # Frames a second to ask for.
 fps = 60
+
+# For Claude, through the MCP server. READ "What Claude may do" IN THE README FIRST.
+# On, a tool is offered, and every call still asks you on your desktop. Restart the server after a change.
+allow_record = false  # record the window above
+allow_list_windows = false  # see the title of every open window

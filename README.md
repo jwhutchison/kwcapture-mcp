@@ -16,11 +16,20 @@
 > **It lets a program on your computer capture your screen without asking.** Read
 > [What you're allowing](#what-youre-allowing) before you install it.
 
+> # 🔴 CLAUDE CAN SEE WHAT YOU RECORD
+>
+> **Everything in a clip goes to Claude when it looks at one: passwords, messages, names, all of
+> it.** Claude can open any clip in the clips folder without asking, whoever recorded it. **Never
+> point this at a password manager, a bank, a mail program or a whole browser,** and delete clips
+> you wouldn't show a stranger.
+>
+> Letting Claude start a recording or list your windows is **off** until you turn it on, and then
+> **it asks you on your desktop every single time**. Read [What Claude may do](#what-claude-may-do)
+> before you turn it on.
+
 Records one window on KDE Plasma (Wayland), and turns the clip into stills or a contact sheet
 that a person, or Claude, can look at. One command starts and stops a recording, so it can go on
-a key.
-
-The name says MCP, but there is no MCP server yet. For now it's a command line tool.
+a key. An MCP server gives Claude the pictures directly.
 
 ## What you're allowing
 
@@ -32,14 +41,16 @@ KWin, Plasma's compositor, lets a program take screenshots only if a `.desktop` 
 - This tool only ever asks it for the one window you name. If no window has that exact title,
   or more than one has, it stops with a message.
 - A recording holds whatever that window shows, passwords included.
-- The helper and this tool have no network code.
+- The helper and this tool have no network code of their own. The MCP server talks only over its
+  standard input and output, and opens no port; what Claude asks for, it sends on to its model.
 
 `kwcapture-mcp revoke` takes the permission back.
 
 ## Install
 
 You need KDE Plasma 6 on Wayland, [uv](https://docs.astral.sh/uv/), a C compiler, `pkg-config`,
-and the headers of libsystemd and wayland-client (on Arch: `base-devel systemd wayland`).
+and the headers of libsystemd and wayland-client (on Arch: `base-devel systemd wayland`). For
+Claude's questions, `notify-send` (`libnotify`).
 
 ```sh
 git clone https://github.com/jwhutchison/kwcapture-mcp.git
@@ -70,7 +81,7 @@ Then put it on the key from the settings, Meta+Alt+Print (Super+Alt+PrntSc) unle
 The key starts a recording, and pressed again it stops it. It works in any program, and that
 program no longer sees it. After changing `key`, run `bind` again; the other settings count from
 the next recording. `unbind` gives the key back. Without a key, `kwcapture-mcp toggle` does the
-same as pressing it.
+same as pressing it. `kwcapture-mcp record` only starts one, and leaves one that's running alone.
 
 Plasma's on-screen display says when a recording starts and stops, without taking the focus.
 
@@ -92,6 +103,44 @@ it: a few large frames say more than many small ones.
 
 In place of `last`, give a clip's name, any video file, or a folder of numbered images (with
 `--image-fps`, 30 unless you say). The folder should hold only that sequence.
+
+## Claude (MCP)
+
+```sh
+claude mcp add kwcapture -- "$PWD/.venv/bin/kwcapture-mcp" serve
+```
+
+| Tool | What it gives | Asks you |
+| --- | --- | --- |
+| `list_clips` | names, lengths and times of the newest 20 clips | no |
+| `sheet` | a contact sheet of a clip, or of a part of it | no |
+| `frames` | up to 4 single frames | no |
+| `record` | records the window in your settings, for so many seconds | **every time** |
+| `list_windows` | the title of every open window | **every time** |
+
+The last two are missing until you turn them on in the settings, with `allow_record = true` and
+`allow_list_windows = true`. Restart the server after that. Turning one off counts at once.
+
+### What Claude may do
+
+- **It asks on your desktop,** with a notification that says what for. Only pressing "Allow once"
+  is a yes. No answer within a minute, closing it, or having no way to show it is a no. No setting
+  skips the question, and it doesn't depend on Claude's own permission prompts, which can be set
+  to approve by themselves.
+- **It can't choose the window.** `record` takes a number of seconds, up to `max_seconds`, and
+  nothing else. The question names the window. Your own settings are the only place to change it,
+  so what you put in `window` is what matters.
+- **You see it, and you can stop it.** The on-screen sign shows, and your key ends the recording.
+  Interrupting or closing Claude ends it too. The clip is kept.
+- **Window titles are private too:** they hold page titles, file names, and who you're talking to.
+- It can't give itself the capture permission, change settings, delete anything, or open a clip
+  outside the clips folder.
+
+**What this doesn't stop:** a Claude that may run shell commands can run `kwcapture-mcp record` or
+edit your settings there, as any program you run can. Those go by Claude's own permission
+prompts, not by this question. If you let it run commands without asking, that's a way round.
+
+Text in a recorded window reaches Claude as well, and could be written to mislead it.
 
 ## Limits
 

@@ -159,7 +159,7 @@ def test_stills_are_written_where_asked(tmp_path):
 
 
 def fake_window(name, id="{1}", minimized=False):
-    return SimpleNamespace(name=name, id=id, minimized=minimized)
+    return SimpleNamespace(width=64, height=48, app_id="app", name=name, id=id, minimized=minimized)
 
 
 def test_only_an_exact_title_matches():
