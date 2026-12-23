@@ -13,3 +13,5 @@ says how it's used, `docs/decisions.md` why it's built this way.
   `uv run ruff check .`, pass before a commit. Docs change in the same commit as the code.
 - Work on a branch. Before a merge: a code review and the user's yes. Each merge to `main` raises
   the version in `pyproject.toml` by hand (`0.0.0aN`), runs `uv lock`, and is tagged `v0.0.0-alpha.N`.
+- Commits carry the username `jwhutchison` and its GitHub noreply address, both set in the clone's
+  own git config (a new clone needs them set again), and no links to Claude sessions.
