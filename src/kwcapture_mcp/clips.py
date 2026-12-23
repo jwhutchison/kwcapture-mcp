@@ -1,5 +1,6 @@
 """Clips on disk: their names, the newest one, writing them and reading them back."""
 
+import glob
 import re
 from collections.abc import Iterator
 from datetime import datetime
@@ -46,6 +47,24 @@ def named(clips_dir: Path, name: str) -> Path:
         if name in (path.name, path.stem):
             return path
     raise ToolError(f"no clip named {name!r}")
+
+
+def belongings(clip: Path) -> list[Path]:
+    """The clip and the pictures this tool made of it beside it. Nothing else, by name."""
+    stem = glob.escape(clip.stem)
+    sheets = clip.parent.glob(f"{stem}-sheet-*.png")
+    stills = clip.parent.glob(f"{stem}-frames*/[0-9]*.[0-9][0-9][0-9]s.png")
+    pictures = [path for path in (*sheets, *stills) if path.is_file() and not path.parent.is_symlink()]
+    return [clip, *sorted(pictures)]
+
+
+def delete(paths: list[Path]) -> None:
+    """Delete these files, and the folders of stills that leaves empty."""
+    for path in paths:
+        path.unlink(missing_ok=True)
+    for folder in {path.parent for path in paths if "-frames" in path.parent.name and path.suffix != CLIP_SUFFIX}:
+        if not any(folder.iterdir()):
+            folder.rmdir()
 
 
 def find(clips_dir: Path, name: str) -> Path:

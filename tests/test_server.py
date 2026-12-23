@@ -11,7 +11,7 @@ from mcp import Client
 from PIL import Image
 from test_tool import fake_window, write_clip
 
-from kwcapture_mcp import ToolError, config, consent, record, server, window
+from kwcapture_mcp import ToolError, config, consent, record, server, stills, window
 
 pytestmark = pytest.mark.anyio
 
@@ -61,11 +61,11 @@ async def names():
 
 async def test_desktop_tools_are_offered_only_when_allowed(setup):
     setup()
-    assert await names() == {"list_clips", "sheet", "frames"}
+    assert await names() == {"list_clips", "sheet", "frames", "delete_clips"}
     setup("allow_record = true")
-    assert await names() == {"list_clips", "sheet", "frames", "record"}
+    assert await names() == {"list_clips", "sheet", "frames", "delete_clips", "record"}
     setup("allow_list_windows = true")
-    assert await names() == {"list_clips", "sheet", "frames", "list_windows"}
+    assert await names() == {"list_clips", "sheet", "frames", "delete_clips", "list_windows"}
 
 
 async def test_record_cannot_be_given_a_window(setup):
@@ -83,11 +83,12 @@ async def test_clips_newest_first(setup):
     (made.clips / "broken.mkv").write_text("no")
     os.utime(made.clips / "broken.mkv", (1, 1))
     lines = (await call("list_clips")).content[0].text.splitlines()
-    assert [line.split("\t")[:2] for line in lines] == [
+    assert [line.split("\t")[:2] for line in lines[:-1]] == [
         ["new.mkv", "0.5 s"],
         ["old.mkv", "0.5 s"],
         ["broken.mkv", "can't be read"],
     ]
+    assert lines[-1].startswith("3 clips, ")
 
 
 async def test_a_sheet_is_a_picture(setup):
@@ -223,3 +224,46 @@ async def test_permission_taken_back_counts_at_once(setup):
         setup("allow_record = false", "allow-once")
         assert (await client.call_tool("record", {"seconds": 5})).is_error
     assert not made.asked.exists()
+
+
+# Deleting
+
+
+def names_in(folder):
+    return {str(path.relative_to(folder)) for path in folder.rglob("*")}
+
+
+async def test_deleting_takes_the_clip_and_its_pictures_and_nothing_else(setup):
+    made = setup(answer="allow-once")
+    for name in ("a", "a-2", "[a]"):
+        clip = write_clip(made.clips / f"{name}.mkv", [0, 0.1])
+        stills.write_sheet(clip, made.clips, [0, 0.1], [0, 1], None, None)
+        stills.write_frames(clip, made.clips, [0, 0.1], [0, 1], None)
+    (made.clips / "a-notes.txt").write_text("mine")
+    (made.clips / "a-frames" / "mine.png").write_text("mine")
+    before = names_in(made.clips)
+    result = await call("delete_clips", names=["a.mkv", "a"])
+    assert not result.is_error and "deleted 1," in result.content[0].text
+    gone = {"a.mkv", "a-sheet-0.000-0.100s-2.png", "a-frames/0000.000s.png", "a-frames/0000.100s.png"}
+    assert before - names_in(made.clips) == gone
+    assert "a.mkv" in made.asked.read_text()
+
+    await call("delete_clips", names=["[a]", "a-2"])
+    assert names_in(made.clips) == {"a-notes.txt", "a-frames", "a-frames/mine.png"}
+
+
+async def test_nothing_is_deleted_without_a_yes(setup):
+    made = setup(answer="deny")
+    write_clip(made.clips / "a.mkv", [0, 0.1])
+    assert (await call("delete_clips", names=["a"])).is_error
+    assert names_in(made.clips) == {"a.mkv"}
+
+
+@pytest.mark.parametrize("names", [[], ["last"], ["a", "nope"], ["../out"], ["*"], ["a"] * 21])
+async def test_a_bad_list_deletes_nothing_and_asks_nothing(setup, names):
+    made = setup(answer="allow-once")
+    write_clip(made.clips / "a.mkv", [0, 0.1])
+    write_clip(made.clips.parent / "out.mkv", [0, 0.1])
+    assert (await call("delete_clips", names=names)).is_error
+    assert names_in(made.clips) == {"a.mkv"} and not made.asked.exists()
+    assert (made.clips.parent / "out.mkv").exists()

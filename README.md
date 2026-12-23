@@ -112,9 +112,10 @@ claude mcp add kwcapture -- "$PWD/.venv/bin/kwcapture-mcp" serve
 
 | Tool | What it gives | Asks you |
 | --- | --- | --- |
-| `list_clips` | names, lengths and times of the newest 20 clips | no |
+| `list_clips` | names, lengths, times and sizes of the newest 20 clips | no |
 | `sheet` | a contact sheet of a clip, or of a part of it | no |
 | `frames` | up to 4 single frames | no |
+| `delete_clips` | deletes the clips it names, and the pictures saved from them | **every time** |
 | `record` | records the window in your settings, for so many seconds | **every time** |
 | `list_windows` | the title of every open window | **every time** |
 
@@ -133,8 +134,10 @@ The last two are missing until you turn them on in the settings, with `allow_rec
 - **You see it, and you can stop it.** The on-screen sign shows, and your key ends the recording.
   Interrupting or closing Claude ends it too. The clip is kept.
 - **Window titles are private too:** they hold page titles, file names, and who you're talking to.
-- It can't give itself the capture permission, change settings, delete anything, or open a clip
-  outside the clips folder.
+- **It can't delete unasked.** The question names every clip and the space they take. What's deleted
+  is gone, not in the wastebasket.
+- It can't give itself the capture permission, change settings, or open or delete a clip outside the
+  clips folder.
 
 **What this doesn't stop:** a Claude that may run shell commands can run `kwcapture-mcp record` or
 edit your settings there, as any program you run can. Those go by Claude's own permission

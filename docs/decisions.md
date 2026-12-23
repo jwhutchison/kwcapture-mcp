@@ -56,4 +56,10 @@ manager, by mistake or because some text told it to.
   `kwcapture-mcp record`. That command never stops a recording, so a call can't end the user's own.
 - Clips are matched against a listing of the folder, never joined into a path.
 
+**Clips are deleted only by name and with a yes.** A long session fills the disk at about a
+megabyte a second, so Claude can offer to clear up. It asks once for a whole list, 20 at most so
+that the question names them all. `last` isn't taken, since a newer clip may have come. No
+wastebasket: that would free nothing. No clearing by age or size either, which would take clips
+the user means to keep.
+
 **The server sends JPEG.** The same sheet as PNG can be several megabytes.

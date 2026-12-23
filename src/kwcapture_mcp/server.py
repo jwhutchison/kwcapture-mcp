@@ -12,6 +12,7 @@ import sys
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from importlib.metadata import version
+from pathlib import Path
 from typing import Annotated
 
 import anyio.to_thread
@@ -25,6 +26,7 @@ from . import ToolError, clips, config, consent, record, stills
 
 MAX_FRAMES = 4
 MAX_LISTED = 20
+MAX_DELETED = 20  # so that the question can name them all
 
 Clip = Annotated[str, Field(description="A clip's name from list_clips, or `last` for the newest")]
 Start = Annotated[float, Field(description="Seconds into the clip to start at")]
@@ -62,8 +64,12 @@ def _image(picture: Picture.Image) -> Image:
     return Image(data=data.getvalue(), format="jpeg")
 
 
+def _megabytes(paths: list[Path]) -> str:
+    return f"{sum(path.stat().st_size for path in paths) / 1e6:.1f} MB"
+
+
 def list_clips() -> str:
-    """List the newest recordings: name, length and when each was made. Newest first."""
+    """List the newest recordings, newest first: name, length, when it was made, and size. Then the total size."""
     folder = config.load().clips_dir
     found = clips.in_folder(folder)
     lines = []
@@ -72,10 +78,15 @@ def list_clips() -> str:
             length = f"{clips.frame_times(path)[-1]:.1f} s"
         except ToolError:
             length = "can't be read"
-        lines.append(f"{path.name}\t{length}\t{datetime.fromtimestamp(path.stat().st_mtime):%Y-%m-%d %H:%M:%S}")
+        info = path.stat()
+        made = f"{datetime.fromtimestamp(info.st_mtime):%Y-%m-%d %H:%M:%S}"
+        lines.append(f"{path.name}\t{length}\t{made}\t{_megabytes([path])}")
+    if not found:
+        return "no clips yet: the user records one with their key"
     if len(found) > MAX_LISTED:
         lines.append(f"and {len(found) - MAX_LISTED} older")
-    return "\n".join(lines) or "no clips yet: the user records one with their key"
+    lines.append(f"{len(found)} clips, {_megabytes(found)} in all")
+    return "\n".join(lines)
 
 
 def sheet(
@@ -116,6 +127,32 @@ def frames(
         picture.thumbnail((stills.SHEET_EDGE, stills.SHEET_EDGE))
         result += [f"{known[index]:.3f} s", _image(picture)]
     return result
+
+
+async def delete_clips(
+    names: Annotated[
+        list[str], Field(description=f"Names from list_clips, 1 to {MAX_DELETED}. `last` isn't taken here")
+    ],
+) -> str:
+    """Delete clips that are no longer needed, for good, with the sheets and frames saved beside them.
+
+    Asks the user on their desktop, once for the whole list. Offer it when clips you're done with take up
+    much space. Name only clips made for the work in hand, or ones the user points to: others may be keepers.
+    """
+    if not 1 <= len(names) <= MAX_DELETED:
+        raise ToolError(f"name 1 to {MAX_DELETED} clips")
+    if "last" in names:
+        raise ToolError("give the clip's own name: `last` may be a newer one by now")
+    folder = config.load().clips_dir
+    chosen = list(dict.fromkeys(clips.named(folder, name) for name in names))
+    paths = [path for clip in chosen for path in clips.belongings(clip)]
+    size = _megabytes(paths)
+    await consent.ask(
+        f"Delete {len(chosen)} clip{'s' if len(chosen) > 1 else ''} for good? ({size})",
+        "\n".join(clip.name for clip in chosen),
+    )
+    clips.delete(paths)
+    return f"deleted {len(chosen)}, {size}"
 
 
 async def list_windows() -> str:
@@ -167,13 +204,15 @@ async def record_window(
 
 
 def build(settings: config.Config) -> MCPServer:
-    """The server. Tools that touch the desktop are there only if the settings allow them."""
+    """The server. Tools that look at the desktop are there only if the settings allow them."""
     server = MCPServer("kwcapture", instructions=INSTRUCTIONS, version=version("kwcapture-mcp"), log_level="WARNING")
     reads = ToolAnnotations(read_only_hint=True, open_world_hint=False)
     # Not marked read-only: a client may take that as leave to skip its own question.
     captures = ToolAnnotations(read_only_hint=False, open_world_hint=False)
     for tool in (list_clips, sheet, frames):
         server.tool(annotations=reads, structured_output=False)(_messages(tool))
+    deletes = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
+    server.tool(annotations=deletes, structured_output=False)(_messages(delete_clips))
     if settings.allow_list_windows:
         server.tool(annotations=captures, structured_output=False)(_messages(list_windows))
     if settings.allow_record:
