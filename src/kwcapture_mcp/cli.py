@@ -5,7 +5,7 @@ import dataclasses
 import sys
 from pathlib import Path
 
-from . import ToolError, clips, config, record, stills
+from . import ToolError, clips, config, record, shortcut, stills
 
 
 def _toggle(args: argparse.Namespace, settings: config.Config) -> None:
@@ -40,6 +40,16 @@ def _windows(args: argparse.Namespace, settings: config.Config) -> None:
 
     for found in window.list_windows():
         print(f"{found.width}x{found.height}\t{found.app_id}\t{found.name.strip()}")
+
+
+def _bind(args: argparse.Namespace, settings: config.Config) -> None:
+    shortcut.bind(settings.key)
+    print(f"{settings.key} starts and stops a recording")
+
+
+def _unbind(args: argparse.Namespace, settings: config.Config) -> None:
+    shortcut.unbind()
+    print("no key starts a recording now")
 
 
 def _authorise(args: argparse.Namespace, settings: config.Config) -> None:
@@ -92,6 +102,8 @@ def _parser() -> argparse.ArgumentParser:
     toggle.set_defaults(run=_toggle)
 
     commands.add_parser("windows", help="list window sizes, programs and titles").set_defaults(run=_windows)
+    commands.add_parser("bind", help="put toggle on the configured key").set_defaults(run=_bind)
+    commands.add_parser("unbind", help="take it off the key").set_defaults(run=_unbind)
     commands.add_parser("authorise", help="let the helper capture (once)").set_defaults(run=_authorise)
     commands.add_parser("revoke", help="take that back").set_defaults(run=_revoke)
 

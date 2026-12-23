@@ -28,6 +28,9 @@ with the same times. Matroska, because a file cut short still plays.
 lock held and sends the first a SIGTERM. No service to install. The kernel drops the lock if the
 recorder dies.
 
+**The key belongs to Plasma.** `bind` registers a command shortcut, as System Settings would, so
+no program of ours has to listen for keys. It refuses a key that something else in Plasma has.
+
 **The sign is Plasma's on-screen display,** the one the volume keys use. It never takes the
 focus, and it isn't part of the recorded window.
 

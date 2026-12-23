@@ -1,14 +1,16 @@
 """What can be tested without a screen. Every picture is made here."""
 
 import threading
+from dataclasses import replace
 from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from PIL import Image
 
-from kwcapture_mcp import ToolError, clips, config, record, stills, window
+from kwcapture_mcp import ToolError, clips, config, record, shortcut, stills, window
 
 
 def picture(shade: int, width: int = 64, height: int = 48) -> np.ndarray:
@@ -272,10 +274,46 @@ def test_settings(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "text", ["colour = 1", "fps = 0", 'fps = "60"', "fps = true", "window = 3", "window = [3]", "clips_dir = 'x'", "="]
+    "text",
+    [
+        "colour = 1",
+        "fps = 0",
+        'fps = "60"',
+        "fps = true",
+        "window = 3",
+        "window = [3]",
+        "key = 9",
+        "key = 'Q'",
+        "clips_dir = 'x'",
+        "=",
+    ],
 )
 def test_bad_settings_are_refused(tmp_path, text):
     path = tmp_path / "config.toml"
     path.write_text(text)
     with pytest.raises(ToolError):
         config.load(path)
+
+
+def test_the_example_says_what_the_defaults_are():
+    example = config.load(Path(__file__).parent.parent / "config.example.toml")
+    assert replace(example, window=()) == config.load(Path("/nowhere"))
+
+
+# The key
+
+
+def test_keys():
+    assert shortcut.key_code("F9") == 0x01000038
+    assert shortcut.key_code("ctrl + Alt+r") == 0x0C000052
+    assert shortcut.key_code("Meta+Print") == 0x11000009
+
+
+@pytest.mark.parametrize("text", ["", "F0", "F36", "R", "Shift+R", "Ctrl+", "Hyper+F9", "Ctrl+Ctrl+R", "F9+F10"])
+def test_other_keys_are_refused(text):
+    with pytest.raises(ToolError):
+        shortcut.key_code(text)
+
+
+def test_the_command_is_quoted():
+    assert 'Exec="/a b/100%%/x" toggle\n' in shortcut.desktop_entry(Path("/a b/100%/x"))

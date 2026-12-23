@@ -1,0 +1,19 @@
+# Settings for kwcapture-mcp. Copy this to ~/.config/kwcapture-mcp/config.toml.
+# Every line but `window` shows the default, and may be left out.
+
+# Starts and stops a recording. F1 to F35, or a letter or digit with Ctrl, Alt or Meta: "Meta+R".
+# After changing it, run `kwcapture-mcp bind`.
+key = "F9"
+
+# The window to record: its exact title, as `kwcapture-mcp windows` prints it.
+# For a program whose title varies, a list: ["My Game", "My Game (debug)"]
+window = "My Game"
+
+# Where clips and pictures go. A full path, or one from your home folder.
+clips_dir = "~/Videos/kwcapture-mcp"
+
+# A recording stops by itself after this many seconds.
+max_seconds = 60
+
+# Frames a second to ask for.
+fps = 60

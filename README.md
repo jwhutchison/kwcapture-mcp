@@ -53,22 +53,26 @@ goes with the helper's path, so authorise again if you move the folder.
 
 ## Record
 
-Find the window's title, and put it in `~/.config/kwcapture-mcp/config.toml`:
+Copy the settings, and put your window's title in them. `windows` lists the titles.
 
 ```sh
+mkdir -p ~/.config/kwcapture-mcp
+cp config.example.toml ~/.config/kwcapture-mcp/config.toml
 .venv/bin/kwcapture-mcp windows
 ```
 
-```toml
-window = "My Game"                     # the exact title, or a list of titles
-clips_dir = "~/Videos/kwcapture-mcp"   # the default
-max_seconds = 60                       # the default: a forgotten recording stops here
-fps = 60                               # the default
+Then put it on the key from the settings, F9 unless you change it:
+
+```sh
+.venv/bin/kwcapture-mcp bind
 ```
 
-`kwcapture-mcp toggle` starts a recording, and run again it stops it. Plasma's on-screen display
-says so both times without taking the focus. To put it on a key: System Settings, Keyboard,
-Shortcuts, Add New, Command, with the full path to `.venv/bin/kwcapture-mcp` and then `toggle`.
+The key starts a recording, and pressed again it stops it. It works in any program, and that
+program no longer sees it. After changing `key`, run `bind` again; the other settings count from
+the next recording. `unbind` gives the key back. Without a key, `kwcapture-mcp toggle` does the
+same as pressing it.
+
+Plasma's on-screen display says when a recording starts and stops, without taking the focus.
 
 Clips are H.264 in Matroska, and every frame keeps the time it was drawn. A recording also ends,
 and is kept, when the window closes, is minimised or changes size.
@@ -96,6 +100,8 @@ In place of `last`, give a clip's name, any video file, or a folder of numbered 
 - Only ordinary windows: no panels, dialogs or popups.
 - Up to a second of repeated frames can end a clip whose window was minimised.
 - While a clip is being recorded its name ends in `.part`. A crash leaves that file behind.
+  It also leaves the frame buffer, `$XDG_RUNTIME_DIR/kwcapture-*.shm`, in memory until you delete
+  it or log out.
 
 Measured on one machine (Ryzen 9 9900X, RTX 4090, Plasma 6.8.4), recording a 1920x1080 game
 window at the default 60:

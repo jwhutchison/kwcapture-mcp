@@ -5,13 +5,14 @@ import tomllib
 from dataclasses import dataclass, fields
 from pathlib import Path
 
-from . import ToolError
+from . import ToolError, shortcut
 
 
 @dataclass(frozen=True)
 class Config:
     """What the file may set. Every setting has a default except the window."""
 
+    key: str = "F9"
     window: tuple[str, ...] = ()  # titles; the one that is open gets recorded
     clips_dir: Path = Path("~/Videos/kwcapture-mcp")
     max_seconds: float = 60.0
@@ -46,6 +47,14 @@ def load(path: Path | None = None) -> Config:
         value = values.get(name, 1)
         if isinstance(value, bool) or not isinstance(value, int | float) or not value > 0:
             raise ToolError(f"{path}: {name} must be a number above zero")
+
+    if "key" in values:
+        if not isinstance(values["key"], str):
+            raise ToolError(f"{path}: key must be text")
+        try:
+            shortcut.key_code(values["key"])
+        except ToolError as error:
+            raise ToolError(f"{path}: key: {error}") from error
 
     values["clips_dir"] = Path(values.get("clips_dir", Config.clips_dir)).expanduser()
     if not values["clips_dir"].is_absolute():
