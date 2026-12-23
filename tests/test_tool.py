@@ -436,3 +436,25 @@ def test_pictures_do_not_replace_each_other(tmp_path):
 
 def test_a_thin_strip_fits():
     assert stills.layout(1, 1920, 22, None)[1] == stills.SHEET_EDGE
+
+
+def test_a_key_that_is_saved_but_dead_is_not_called_bound(tmp_path, monkeypatch):
+    live = []
+    holders = [["_launch", "", "", shortcut.LABEL]]
+    answers = {
+        "globalShortcutsByKey": lambda: [holders],
+        "shortcutKeys": lambda: [[[[shortcut.key_code("F9"), 0, 0, 0]]]],
+        "getComponent": lambda: ["/component/x"],
+        "isActive": lambda: [bool(live)],
+    }
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setattr(shortcut, "_refresh", lambda: None)
+    monkeypatch.setattr(shortcut.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(shortcut, "_call", lambda method, *_, **__: answers.get(method, list)())
+    with pytest.raises(ToolError, match="switch it on"):
+        shortcut.bind("F9")
+    live.append(True)
+    shortcut.bind("F9")
+    holders.append(["_launch", "", "", "Another"])
+    with pytest.raises(ToolError, match="Another"):
+        shortcut.bind("F9")

@@ -33,6 +33,10 @@ NAMED_KEYS = {
 }
 F1 = 0x01000030
 
+# Flags of setShortcutKeys: make the key live now, and take the one given, not the one saved before.
+SET_PRESENT = 0x2
+NO_AUTOLOADING = 0x4
+
 
 def key_code(text: str) -> int:
     """`F9`, `Meta+F9` or `Ctrl+Alt+R` as Qt's number."""
@@ -53,11 +57,13 @@ def key_code(text: str) -> int:
     raise ToolError(f"{text!r} isn't a key this knows: use F1 to F35, a letter, a digit or {', '.join(NAMED_KEYS)}")
 
 
-def _call(method: str, signature: str, *args: str) -> list:
-    command = ["busctl", "--user", "--json=short", "call", "org.kde.kglobalaccel", "/kglobalaccel"]
+def _call(
+    method: str, signature: str, *args: str, path: str = "/kglobalaccel", interface: str = "org.kde.KGlobalAccel"
+) -> list:
+    command = ["busctl", "--user", "--json=short", "call", "org.kde.kglobalaccel", path, interface, method]
     try:
         done = subprocess.run(
-            [*command, "org.kde.KGlobalAccel", method, signature, *args], capture_output=True, text=True, timeout=10
+            [*command, *([signature, *args] if signature else [])], capture_output=True, text=True, timeout=10
         )
     except (OSError, subprocess.SubprocessError) as error:
         raise ToolError(f"can't reach Plasma's shortcut service: {error}") from error
@@ -103,8 +109,10 @@ def _refresh() -> None:
 def bind(key: str) -> None:
     """Put `toggle` on this key in place of the one it had. A key that's taken is refused."""
     code = key_code(key)
-    if not _call("globalShortcutAvailable", "(ai)s", *_sequence(code), DESKTOP_FILE)[0]:
-        raise ToolError(f"{key} is already a shortcut for something else in Plasma")
+    # Each is (action, its name, component, the component's name, ...). The last argument: this very key.
+    holders = [found[3] for found in _call("globalShortcutsByKey", "(ai)(i)", *_sequence(code), "0")[0]]
+    if others := [name for name in holders if name != LABEL]:
+        raise ToolError(f"{key} is already a shortcut in Plasma, for {', '.join(others)}")
     program = Path(sys.prefix) / "bin" / "kwcapture-mcp"
     if not program.is_file():
         raise ToolError(f"{program} isn't there to be started")
@@ -113,18 +121,26 @@ def bind(key: str) -> None:
     path.write_text(desktop_entry(program))
     _refresh()
     _call("doRegister", "as", *_action())
-    _call("setForeignShortcutKeys", "asa(ai)", *_action(), "1", *_sequence(code))
+    # Not setForeignShortcutKeys: that saves the key and lists it, but leaves it dead until the next login.
+    flags = str(SET_PRESENT | NO_AUTOLOADING)
+    _call("setShortcutKeys", "asa(ai)u", *_action(), "1", *_sequence(code), flags)
     for _ in range(20):
-        if bound() == code:
+        if bound() == code and is_live():
             return
         time.sleep(0.1)
-    raise ToolError(f"Plasma didn't take {key}")
+    raise ToolError(f"Plasma saved {key} but didn't switch it on; logging out and in may help")
 
 
 def bound() -> int | None:
     """The key it's on now."""
     keys = _call("shortcutKeys", "as", *_action())[0]
     return keys[0][0][0] or None if keys else None
+
+
+def is_live() -> bool:
+    """Whether pressing the key does anything. A key can be saved and listed without that."""
+    component = _call("getComponent", "s", DESKTOP_FILE)[0]
+    return _call("isActive", "", path=component, interface="org.kde.kglobalaccel.Component")[0]
 
 
 def unbind() -> None:
