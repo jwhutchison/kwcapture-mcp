@@ -31,6 +31,15 @@ NAMED_KEYS = {
     "pagedown": 0x01000017,
     "scrolllock": 0x01000026,
 }
+ALIASES = {
+    "super": "meta",
+    "win": "meta",
+    "control": "ctrl",
+    "prntsc": "print",
+    "prtsc": "print",
+    "printscreen": "print",
+}
+SYSRQ = 0x0100000A
 F1 = 0x01000030
 
 # Flags of setShortcutKeys: make the key live now, and take the one given, not the one saved before.
@@ -40,11 +49,13 @@ NO_AUTOLOADING = 0x4
 
 def key_code(text: str) -> int:
     """`F9`, `Meta+F9` or `Ctrl+Alt+R` as Qt's number."""
-    *modifiers, key = [part.strip().lower() for part in text.split("+")]
+    *modifiers, key = [ALIASES.get(name, name) for name in (part.strip().lower() for part in text.split("+"))]
     code = 0
     for name in modifiers:
         if name not in MODIFIERS or code & MODIFIERS[name]:
-            raise ToolError(f"{text!r} isn't a key: before the last + go any of Ctrl, Alt, Shift and Meta, once each")
+            raise ToolError(
+                f"{text!r} isn't a key: before the last + go any of Ctrl, Alt, Shift and Meta (or Super), once each"
+            )
         code |= MODIFIERS[name]
     if match := re.fullmatch(r"f([1-9]|[12]\d|3[0-5])", key):
         return code | F1 + int(match[1]) - 1
@@ -55,6 +66,14 @@ def key_code(text: str) -> int:
             raise ToolError(f"{text!r} would stop you typing it: add Ctrl, Alt or Meta")
         return code | ord(key.upper())
     raise ToolError(f"{text!r} isn't a key this knows: use F1 to F35, a letter, a digit or {', '.join(NAMED_KEYS)}")
+
+
+def key_codes(text: str) -> list[int]:
+    """Every number the key may arrive as: with Alt held, Print is also the old SysRq key."""
+    code = key_code(text)
+    if code & MODIFIERS["alt"] and code & 0x01FFFFFF == NAMED_KEYS["print"]:
+        return [code, code - NAMED_KEYS["print"] + SYSRQ]
+    return [code]
 
 
 def _call(
@@ -108,9 +127,11 @@ def _refresh() -> None:
 
 def bind(key: str) -> None:
     """Put `toggle` on this key in place of the one it had. A key that's taken is refused."""
-    code = key_code(key)
+    codes = key_codes(key)
     # Each is (action, its name, component, the component's name, ...). The last argument: this very key.
-    holders = [found[3] for found in _call("globalShortcutsByKey", "(ai)(i)", *_sequence(code), "0")[0]]
+    holders = [
+        found[3] for code in codes for found in _call("globalShortcutsByKey", "(ai)(i)", *_sequence(code), "0")[0]
+    ]
     if others := [name for name in holders if name != LABEL]:
         raise ToolError(f"{key} is already a shortcut in Plasma, for {', '.join(others)}")
     program = Path(sys.prefix) / "bin" / "kwcapture-mcp"
@@ -123,18 +144,18 @@ def bind(key: str) -> None:
     _call("doRegister", "as", *_action())
     # Not setForeignShortcutKeys: that saves the key and lists it, but leaves it dead until the next login.
     flags = str(SET_PRESENT | NO_AUTOLOADING)
-    _call("setShortcutKeys", "asa(ai)u", *_action(), "1", *_sequence(code), flags)
+    sequences = [part for code in codes for part in _sequence(code)]
+    _call("setShortcutKeys", "asa(ai)u", *_action(), str(len(codes)), *sequences, flags)
     for _ in range(20):
-        if bound() == code and is_live():
+        if set(bound()) == set(codes) and is_live():
             return
         time.sleep(0.1)
     raise ToolError(f"Plasma saved {key} but didn't switch it on; logging out and in may help")
 
 
-def bound() -> int | None:
-    """The key it's on now."""
-    keys = _call("shortcutKeys", "as", *_action())[0]
-    return keys[0][0][0] or None if keys else None
+def bound() -> list[int]:
+    """The numbers of the key it's on now."""
+    return [sequence[0][0] for sequence in _call("shortcutKeys", "as", *_action())[0]]
 
 
 def is_live() -> bool:

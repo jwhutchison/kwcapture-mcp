@@ -307,6 +307,8 @@ def test_keys():
     assert shortcut.key_code("F9") == 0x01000038
     assert shortcut.key_code("ctrl + Alt+r") == 0x0C000052
     assert shortcut.key_code("Meta+Print") == 0x11000009
+    assert shortcut.key_codes("Super+Alt+PrntSc") == shortcut.key_codes("Meta+Alt+Print") == [0x19000009, 0x1900000A]
+    assert shortcut.key_codes("Meta+Print") == [0x11000009]
 
 
 @pytest.mark.parametrize("text", ["", "F0", "F36", "R", "Shift+R", "Ctrl+", "Hyper+F9", "Ctrl+Ctrl+R", "F9+F10"])
@@ -440,10 +442,11 @@ def test_a_thin_strip_fits():
 
 def test_a_key_that_is_saved_but_dead_is_not_called_bound(tmp_path, monkeypatch):
     live = []
+    key = "Meta+Alt+Print"
     holders = [["_launch", "", "", shortcut.LABEL]]
     answers = {
         "globalShortcutsByKey": lambda: [holders],
-        "shortcutKeys": lambda: [[[[shortcut.key_code("F9"), 0, 0, 0]]]],
+        "shortcutKeys": lambda: [[[[code, 0, 0, 0]] for code in reversed(shortcut.key_codes(key))]],
         "getComponent": lambda: ["/component/x"],
         "isActive": lambda: [bool(live)],
     }
@@ -452,9 +455,9 @@ def test_a_key_that_is_saved_but_dead_is_not_called_bound(tmp_path, monkeypatch)
     monkeypatch.setattr(shortcut.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(shortcut, "_call", lambda method, *_, **__: answers.get(method, list)())
     with pytest.raises(ToolError, match="switch it on"):
-        shortcut.bind("F9")
+        shortcut.bind(key)
     live.append(True)
-    shortcut.bind("F9")
+    shortcut.bind(key)
     holders.append(["_launch", "", "", "Another"])
     with pytest.raises(ToolError, match="Another"):
-        shortcut.bind("F9")
+        shortcut.bind(key)

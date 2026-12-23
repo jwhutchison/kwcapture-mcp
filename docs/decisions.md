@@ -30,6 +30,8 @@ recorder dies.
 
 **The key belongs to Plasma.** `bind` registers a command shortcut, as System Settings would, so
 no program of ours has to listen for keys. It refuses a key that something else in Plasma has.
+The default sits beside the screenshot keys, where programs rarely have shortcuts of their own.
+With Alt held, Print may arrive as SysRq, so both are bound.
 
 **The sign is Plasma's on-screen display,** the one the volume keys use. It never takes the
 focus, and it isn't part of the recorded window.

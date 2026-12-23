@@ -61,7 +61,7 @@ cp config.example.toml ~/.config/kwcapture-mcp/config.toml
 .venv/bin/kwcapture-mcp windows
 ```
 
-Then put it on the key from the settings, F9 unless you change it:
+Then put it on the key from the settings, Meta+Alt+Print (Super+Alt+PrntSc) unless you change it:
 
 ```sh
 .venv/bin/kwcapture-mcp bind
