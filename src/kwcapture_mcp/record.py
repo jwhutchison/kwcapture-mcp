@@ -101,18 +101,15 @@ def stop_running() -> bool:
 
 
 def is_running() -> bool:
-    """Only a look. It never puts this process's id in the lock, where the key would find it and signal it."""
+    """Only a look, in the kernel's list of locks. Taking the lock to see would get in the key's way."""
     try:
-        with open(_lock_path()) as file:
-            if not file.read().strip():
-                return False
-            # An id is left behind by a recorder that was killed; the kernel has let go of its lock.
-            fcntl.flock(file, fcntl.LOCK_SH | fcntl.LOCK_NB)
-            return False
+        info = os.stat(_lock_path())
     except FileNotFoundError:
         return False
-    except BlockingIOError:
-        return True
+    # 1: FLOCK  ADVISORY  WRITE 1234 00:42:5678 0 EOF, with the device in hexadecimal
+    held = f"{os.major(info.st_dev):02x}:{os.minor(info.st_dev):02x}:{info.st_ino}"
+    lines = Path("/proc/locks").read_text().splitlines()
+    return any(line.split()[1] == "FLOCK" and held in line.split() for line in lines)
 
 
 def stop_with_parent() -> None:

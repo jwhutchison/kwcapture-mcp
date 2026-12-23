@@ -134,7 +134,8 @@ The last two are missing until you turn them on in the settings, with `allow_rec
 - **You see it, and you can stop it.** The on-screen sign shows, and your key ends the recording.
   Interrupting or closing Claude ends it too. The clip is kept.
 - **Window titles are private too:** they hold page titles, file names, and who you're talking to.
-- **It can't delete unasked.** The question names every clip and the space they take. What's deleted
+- **It can't delete unasked.** The question names every clip, up to 10, how many saved pictures go
+  with them, and the space they take. What's deleted
   is gone, not in the wastebasket.
 - It can't give itself the capture permission, change settings, or open or delete a clip outside the
   clips folder.

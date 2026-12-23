@@ -3,6 +3,8 @@
 import base64
 import io
 import os
+import signal
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -11,7 +13,7 @@ from mcp import Client
 from PIL import Image
 from test_tool import fake_window, write_clip
 
-from kwcapture_mcp import ToolError, config, consent, record, server, stills, window
+from kwcapture_mcp import ToolError, clips, config, consent, record, server, stills, window
 
 pytestmark = pytest.mark.anyio
 
@@ -227,6 +229,22 @@ async def test_looking_for_a_recording_leaves_no_id_to_signal(setup, tmp_path):
     path.write_text("999999")  # left by a recorder that was killed
     assert not record.is_running()
     assert path.read_text() == "999999"
+    lock = record.Lock(path)
+    assert lock.take() and record.is_running()
+    lock.release()
+    assert not record.is_running()
+
+
+def test_the_recorder_stops_when_its_parent_is_gone():
+    code = "import time; from kwcapture_mcp import record; record.stop_with_parent(); time.sleep(20)"
+    child = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE)
+    try:
+        with pytest.raises(subprocess.TimeoutExpired):
+            child.wait(0.7)
+        child.stdin.close()
+        assert child.wait(5) == -signal.SIGTERM
+    finally:
+        child.kill()
 
 
 async def test_permission_taken_back_counts_at_once(setup):
@@ -252,15 +270,48 @@ async def test_deleting_takes_the_clip_and_its_pictures_and_nothing_else(setup):
         stills.write_frames(clip, made.clips, [0, 0.1], [0, 1], None)
     (made.clips / "a-notes.txt").write_text("mine")
     (made.clips / "a-frames" / "mine.png").write_text("mine")
+    (made.clips / "a-sheet-mine.png").write_text("mine")
+    other = write_clip(made.clips / "a-frames-test.mkv", [0, 0.1])
+    stills.write_frames(other, made.clips, [0, 0.1], [0, 1], stills.Crop(0, 0, 0.5, 0.5))
     before = names_in(made.clips)
     result = await call("delete_clips", names=["a.mkv", "a"])
     assert not result.is_error and "deleted 1," in result.content[0].text
     gone = {"a.mkv", "a-sheet-0.000-0.100s-2.png", "a-frames/0000.000s.png", "a-frames/0000.100s.png"}
     assert before - names_in(made.clips) == gone
-    assert "a.mkv" in made.asked.read_text()
+    assert "a.mkv" in made.asked.read_text() and "With 3 pictures" in made.asked.read_text()
 
-    await call("delete_clips", names=["[a]", "a-2"])
-    assert names_in(made.clips) == {"a-notes.txt", "a-frames", "a-frames/mine.png"}
+    await call("delete_clips", names=["[a]", "a-2", "a-frames-test"])
+    assert names_in(made.clips) == {"a-notes.txt", "a-sheet-mine.png", "a-frames", "a-frames/mine.png"}
+
+
+async def test_every_name_the_tool_gives_a_picture_is_known(setup):
+    made = setup(answer="allow-once")
+    clip = write_clip(made.clips / "a.mkv", [0, 0.1])
+    for crop in (None, stills.Crop(0, 0.00001, 0.5, 0.333333)):
+        for columns in (None, 2):
+            stills.write_sheet(clip, made.clips, [0, 0.1], [0, 1], crop, columns)
+        stills.write_frames(clip, made.clips, [0, 0.1], [0, 1], crop)
+    await call("delete_clips", names=["a"])
+    assert names_in(made.clips) == set()
+
+
+async def test_deleting_in_a_linked_folder_named_like_stills(setup, tmp_path):
+    made = setup(answer="allow-once")
+    real, link = tmp_path / "x-frames", tmp_path / "link"
+    real.mkdir()
+    link.symlink_to(real)
+    settings = tmp_path / "kwcapture-mcp" / "config.toml"
+    settings.write_text(settings.read_text().replace(str(made.clips), str(link)))
+    clip = write_clip(link / "a.mkv", [0, 0.1])
+    stills.write_sheet(clip, link, [0, 0.1], [0, 1], None, None)
+    assert not (await call("delete_clips", names=["a"])).is_error
+    assert list(real.iterdir()) == []
+
+
+def test_deleting_what_is_already_gone(tmp_path):
+    clip = write_clip(tmp_path / "a.mkv", [0, 0.1])
+    clips.delete(clip, [tmp_path / "a-frames" / "0000.000s.png"])
+    assert not clip.exists()
 
 
 async def test_nothing_is_deleted_without_a_yes(setup):
@@ -270,7 +321,7 @@ async def test_nothing_is_deleted_without_a_yes(setup):
     assert names_in(made.clips) == {"a.mkv"}
 
 
-@pytest.mark.parametrize("names", [[], ["last"], ["a", "nope"], ["../out"], ["*"], ["a"] * 21])
+@pytest.mark.parametrize("names", [[], ["last"], ["a", "nope"], ["../out"], ["*"], ["a"] * 11])
 async def test_a_bad_list_deletes_nothing_and_asks_nothing(setup, names):
     made = setup(answer="allow-once")
     write_clip(made.clips / "a.mkv", [0, 0.1])

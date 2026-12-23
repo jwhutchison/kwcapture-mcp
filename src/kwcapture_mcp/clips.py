@@ -1,6 +1,6 @@
 """Clips on disk: their names, the newest one, writing them and reading them back."""
 
-import glob
+import contextlib
 import re
 from collections.abc import Iterator
 from datetime import datetime
@@ -49,21 +49,33 @@ def named(clips_dir: Path, name: str) -> Path:
     raise ToolError(f"no clip named {name!r}")
 
 
-def belongings(clip: Path) -> list[Path]:
-    """The clip and the pictures this tool made of it beside it. Nothing else, by name."""
-    stem = glob.escape(clip.stem)
-    sheets = clip.parent.glob(f"{stem}-sheet-*.png")
-    stills = clip.parent.glob(f"{stem}-frames*/[0-9]*.[0-9][0-9][0-9]s.png")
-    pictures = [path for path in (*sheets, *stills) if path.is_file() and not path.parent.is_symlink()]
-    return [clip, *sorted(pictures)]
+# The names stills.py gives its pictures. Anything named otherwise isn't this tool's to delete.
+_CROP = r"(-crop(-[0-9.e-]+){4})?"
+_SHEET = re.compile(r"-sheet-[0-9.]+-[0-9.]+s-[0-9]+(-columns-[0-9]+)?" + _CROP + r"\.png")
+_STILLS = re.compile(r"-frames" + _CROP)
+_STILL = re.compile(r"[0-9]+\.[0-9]{3}s\.png")
 
 
-def delete(paths: list[Path]) -> None:
-    """Delete these files, and the folders of stills that leaves empty."""
-    for path in paths:
+def pictures_of(clip: Path) -> list[Path]:
+    """The pictures this tool made of the clip and left beside it."""
+    found = []
+    for path in clip.parent.iterdir():
+        if not path.name.startswith(clip.stem) or path.is_symlink():
+            continue
+        rest = path.name.removeprefix(clip.stem)
+        if path.is_file() and _SHEET.fullmatch(rest):
+            found.append(path)
+        elif path.is_dir() and _STILLS.fullmatch(rest):
+            found += [still for still in path.iterdir() if still.is_file() and _STILL.fullmatch(still.name)]
+    return sorted(found)
+
+
+def delete(clip: Path, pictures: list[Path]) -> None:
+    """Delete the clip and these pictures of it, and the folders of stills that leaves empty."""
+    for path in (*pictures, clip):
         path.unlink(missing_ok=True)
-    for folder in {path.parent for path in paths if "-frames" in path.parent.name and path.suffix != CLIP_SUFFIX}:
-        if not any(folder.iterdir()):
+    for folder in {path.parent for path in pictures} - {clip.parent}:
+        with contextlib.suppress(OSError):  # not empty, or already gone
             folder.rmdir()
 
 

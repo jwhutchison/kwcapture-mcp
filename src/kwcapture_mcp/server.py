@@ -27,7 +27,7 @@ from . import ToolError, clips, config, consent, record, stills
 
 MAX_FRAMES = 4
 MAX_LISTED = 20
-MAX_DELETED = 20  # so that the question can name them all
+MAX_DELETED = 10  # so that the question can name them all
 
 Clip = Annotated[str, Field(description="A clip's name from list_clips, or `last` for the newest")]
 Start = Annotated[float, Field(description="Seconds into the clip to start at")]
@@ -146,14 +146,25 @@ async def delete_clips(
         raise ToolError("give the clip's own name: `last` may be a newer one by now")
     folder = config.load().clips_dir
     chosen = list(dict.fromkeys(clips.named(folder, name) for name in names))
-    paths = [path for clip in chosen for path in clips.belongings(clip)]
-    size = _megabytes(paths)
+    pictures = {clip: clips.pictures_of(clip) for clip in chosen}
+    size = _megabytes([*chosen, *(path for made in pictures.values() for path in made)])
+    # A name can hold a line break, which would make one clip look like two.
+    listed = ["".join(c if c.isprintable() else "?" for c in clip.name) for clip in chosen]
+    if count := sum(map(len, pictures.values())):
+        listed.insert(0, f"With {count} picture{'s' if count > 1 else ''} saved from them:")
     await consent.ask(
-        f"Delete {len(chosen)} clip{'s' if len(chosen) > 1 else ''} for good? ({size})",
-        "\n".join(clip.name for clip in chosen),
+        f"Delete {len(chosen)} clip{'s' if len(chosen) > 1 else ''} for good? ({size})", "\n".join(listed)
     )
-    clips.delete(paths)
-    return f"deleted {len(chosen)}, {size}"
+    done = []
+    for clip in chosen:
+        try:
+            clips.delete(clip, pictures[clip])
+        except OSError as error:
+            raise ToolError(
+                f"stopped at {clip.name}: {error}. Deleted before it: {', '.join(done) or 'none'}"
+            ) from error
+        done.append(clip.name)
+    return f"deleted {len(done)}, {size}"
 
 
 async def list_windows() -> str:
