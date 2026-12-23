@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from kwcapture_mcp import ToolError, clips, config, record, shortcut, stills, window
+from kwcapture_mcp import ToolError, cli, clips, config, record, shortcut, stills, window
 
 
 def picture(shade: int, width: int = 64, height: int = 48) -> np.ndarray:
@@ -317,3 +317,122 @@ def test_other_keys_are_refused(text):
 
 def test_the_command_is_quoted():
     assert 'Exec="/a b/100%%/x" toggle\n' in shortcut.desktop_entry(Path("/a b/100%/x"))
+
+
+# Found by review
+
+
+def test_a_damaged_clip_is_refused_with_a_message(tmp_path):
+    noise = np.random.default_rng(1)
+    writer = clips.Writer(tmp_path / "a.mkv", 320, 240, 60)
+    for index in range(30):
+        writer.add(index / 60, noise.integers(0, 255, (240, 320, 4), np.uint8))
+    writer.close()
+    cut = tmp_path / "cut.mkv"
+    cut.write_bytes(writer.path.read_bytes()[: writer.path.stat().st_size // 2])
+    times = clips.frame_times(cut)
+    assert 1 < len(times) < 30
+    assert len(list(clips.read_frames(cut, [0]))) == 1
+    try:
+        assert len(list(clips.read_frames(cut, list(range(len(times)))))) == len(times)
+    except ToolError as error:
+        assert "damaged" in str(error)
+
+
+def test_a_clip_that_cannot_be_written_is_reported(tmp_path, monkeypatch):
+    (tmp_path / "file").touch()
+    with pytest.raises(ToolError):
+        clips.Writer(tmp_path / "file" / "a.mkv", 64, 48, 60)
+
+    def full(self):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(clips.Writer, "close", full)
+    with pytest.raises(ToolError, match="disk full"):
+        record.record(source(3), tmp_path / "a.mkv", config.Config(), threading.Event())
+
+
+def test_a_mistake_in_the_settings_does_not_keep_a_recording_going(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setattr(record.os, "kill", lambda *call: told.append(call))
+    monkeypatch.setattr(config, "load", lambda: pytest.fail("read the settings"))
+    monkeypatch.setattr("sys.argv", ["kwcapture-mcp", "toggle"])
+    told = []
+    lock = record.Lock(tmp_path / "kwcapture-mcp.lock")
+    assert lock.take()
+    assert cli.main() == 0
+    assert told == [(record.os.getpid(), record.signal.SIGTERM)]
+
+
+def test_a_failure_to_list_windows_is_reported(monkeypatch):
+    def slow(*_, **__):
+        raise window.subprocess.TimeoutExpired("helper", 30)
+
+    monkeypatch.setattr(window, "helper", lambda: "/nowhere")
+    monkeypatch.setattr(window.kwcapture, "list_windows", slow)
+    with pytest.raises(ToolError):
+        window.list_windows()
+
+
+def test_frames_that_keep_changing_are_still_handed_over(monkeypatch):
+    class Racing:
+        target = "window"
+        seq = 0
+
+        def __init__(self, **_):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def stats(self):
+            self.seq += 1
+            return {"seq": self.seq, "age_ms": 0, "total_ms": 2, "grab_ms": 1}
+
+        def latest(self, copy):
+            return picture(1)
+
+    monkeypatch.setattr(window, "helper", lambda: "/nowhere")
+    monkeypatch.setattr(window._desktop, "is_installed", lambda path: True)
+    monkeypatch.setattr(window.kwcapture, "Capture", Racing)
+    assert next(window.frames(fake_window("Play"), 60)).pixels.shape == (48, 64, 4)
+
+
+def test_revoking_needs_no_helper_and_clears_what_a_move_left(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+    monkeypatch.setattr(window._desktop, "refresh_kde_service_cache", lambda: True)
+    monkeypatch.setattr(window._native, "prebuilt_path", lambda: tmp_path / "gone")
+    folder = window._desktop.applications_dir()
+    folder.mkdir()
+    old = folder / f"{window._desktop.PREFIX}-old.desktop"
+    old.write_text(f"Exec={tmp_path}/moved\n")
+    other = folder / f"{window._desktop.PREFIX}-other.desktop"
+    other.write_text("Exec=/bin/sh\n")
+    assert window.revoke() == [old]
+    assert window.permissions() == [other]
+
+
+def test_pictures_do_not_replace_each_other(tmp_path):
+    clip = write_clip(tmp_path / "a.mkv", [0, 0.001, 1])
+    times, crop = clips.frame_times(clip), stills.Crop(0, 0, 0.5, 0.5)
+    assert not set(stills.write_frames(clip, tmp_path, times, [0], None)) & set(
+        stills.write_frames(clip, tmp_path, times, [0], crop)
+    )
+    sheets = [
+        stills.write_sheet(clip, tmp_path, times, indexes, part, columns)
+        for indexes, part, columns in [
+            ([0, 2], None, None),
+            ([1, 2], None, None),
+            ([0, 2], None, 1),
+            ([0, 2], crop, None),
+        ]
+    ]
+    assert len(set(sheets)) == 4
+
+
+def test_a_thin_strip_fits():
+    assert stills.layout(1, 1920, 22, None)[1] == stills.SHEET_EDGE

@@ -8,20 +8,27 @@ from pathlib import Path
 from . import ToolError, clips, config, record, shortcut, stills
 
 
-def _toggle(args: argparse.Namespace, settings: config.Config) -> None:
+def _recording_settings(args: argparse.Namespace) -> config.Config:
     changes = {
         "window": (args.window,) if args.window is not None else None,
         "max_seconds": args.max_seconds,
         "fps": args.fps,
     }
-    settings = dataclasses.replace(settings, **{name: value for name, value in changes.items() if value is not None})
+    settings = dataclasses.replace(
+        config.load(), **{name: value for name, value in changes.items() if value is not None}
+    )
     if settings.max_seconds <= 0 or settings.fps <= 0:
         raise ToolError("--max-seconds and --fps must be above zero")
+    return settings
+
+
+def _toggle(args: argparse.Namespace) -> None:
     try:
-        result = record.toggle(settings)
-    except ToolError as error:
+        # Before the settings are read: a mistake in them mustn't keep a recording going.
+        result = None if record.stop_running() else record.toggle(_recording_settings(args))
+    except (ToolError, OSError) as error:
         # Bound to a key there's no terminal to read.
-        record.show_sign(f"Not recording: {error}", "dialog-error")
+        record.show_sign(f"Recording failed: {error}", "dialog-error")
         raise
     if result is None:
         print("stopping the recording")
@@ -35,34 +42,40 @@ def _toggle(args: argparse.Namespace, settings: config.Config) -> None:
     )
 
 
-def _windows(args: argparse.Namespace, settings: config.Config) -> None:
+def _windows(args: argparse.Namespace) -> None:
     from . import window
 
     for found in window.list_windows():
         print(f"{found.width}x{found.height}\t{found.app_id}\t{found.name.strip()}")
 
 
-def _bind(args: argparse.Namespace, settings: config.Config) -> None:
-    shortcut.bind(settings.key)
-    print(f"{settings.key} starts and stops a recording")
+def _bind(args: argparse.Namespace) -> None:
+    key = config.load().key
+    shortcut.bind(key)
+    print(f"{key} starts and stops a recording")
 
 
-def _unbind(args: argparse.Namespace, settings: config.Config) -> None:
+def _unbind(args: argparse.Namespace) -> None:
     shortcut.unbind()
     print("no key starts a recording now")
 
 
-def _authorise(args: argparse.Namespace, settings: config.Config) -> None:
+def _authorise(args: argparse.Namespace) -> None:
     from . import window
 
     print(f"wrote {window.authorise()}")
 
 
-def _revoke(args: argparse.Namespace, settings: config.Config) -> None:
+def _revoke(args: argparse.Namespace) -> None:
     from . import window
 
-    for path in window.revoke():
+    removed = window.revoke()
+    for path in removed:
         print(f"removed {path}")
+    if not removed:
+        print("nothing to remove: this copy had no permission")
+    for path in window.permissions():
+        print(f"another copy of kwcapture still has permission: {path}")
 
 
 def _chosen(args: argparse.Namespace, settings: config.Config) -> tuple[Path, list[float], list[int]]:
@@ -73,13 +86,15 @@ def _chosen(args: argparse.Namespace, settings: config.Config) -> tuple[Path, li
     return clip, times, stills.pick(times, args.start, args.end, args.count, args.every)
 
 
-def _frames(args: argparse.Namespace, settings: config.Config) -> None:
+def _frames(args: argparse.Namespace) -> None:
+    settings = config.load()
     clip, times, indexes = _chosen(args, settings)
     for path in stills.write_frames(clip, args.out or settings.clips_dir, times, indexes, args.crop):
         print(path)
 
 
-def _sheet(args: argparse.Namespace, settings: config.Config) -> None:
+def _sheet(args: argparse.Namespace) -> None:
+    settings = config.load()
     clip, times, indexes = _chosen(args, settings)
     print(stills.write_sheet(clip, args.out or settings.clips_dir, times, indexes, args.crop, args.columns))
 
@@ -128,7 +143,7 @@ def _parser() -> argparse.ArgumentParser:
 def main() -> int:
     args = _parser().parse_args()
     try:
-        args.run(args, config.load())
+        args.run(args)
     except (ToolError, OSError) as error:
         print(f"kwcapture-mcp: {error}", file=sys.stderr)
         return 1

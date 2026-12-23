@@ -56,8 +56,11 @@ class Writer:
         self._last_pts = -1
         # The common pixel format halves the colour planes, so the sides have to be even.
         self._width, self._height = width // 2 * 2, height // 2 * 2
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self._file = av.open(str(self.partial), "w", format="matroska")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self._file = av.open(str(self.partial), "w", format="matroska")
+        except (av.FFmpegError, OSError) as error:
+            raise ToolError(f"can't write to {path.parent}: {error}") from error
         self._stream = self._file.add_stream("libx264", rate=fps)
         codec = self._stream.codec_context
         codec.width, codec.height = self._width, self._height
@@ -99,6 +102,12 @@ def _image_files(folder: Path) -> list[Path]:
     return sorted(files, key=lambda path: [int(part) for part in re.findall(r"\d+", path.stem)] or [-1])
 
 
+def _stamps(file: av.container.InputContainer) -> list[int]:
+    """The frames' own times, in the file's units."""
+    stamps = {packet.pts for packet in file.demux(file.streams.video[0]) if packet.pts is not None}
+    return sorted(stamps)
+
+
 def frame_times(clip: Path, image_fps: float = 30) -> list[float]:
     """Each frame's time in seconds, the first at zero, without decoding any."""
     if clip.is_dir():
@@ -106,9 +115,8 @@ def frame_times(clip: Path, image_fps: float = 30) -> list[float]:
     else:
         try:
             with av.open(str(clip)) as file:
-                stream = file.streams.video[0]
-                stamps = sorted(packet.pts for packet in file.demux(stream) if packet.pts is not None)
-                times = [float((stamp - stamps[0]) * stream.time_base) for stamp in stamps]
+                stamps = _stamps(file)
+                times = [float((stamp - stamps[0]) * file.streams.video[0].time_base) for stamp in stamps]
         except (av.FFmpegError, IndexError) as error:
             raise ToolError(f"{clip} isn't a video this can read: {error}") from error
     if not times:
@@ -124,14 +132,21 @@ def read_frames(clip: Path, indexes: list[int]) -> Iterator[Image.Image]:
             with Image.open(files[index]) as image:
                 yield image.convert("RGB")
         return
-    wanted = set(indexes)
     try:
         with av.open(str(clip)) as file:
+            stamps = _stamps(file)
+        # By time and not by position: a damaged file has frames that can't be decoded.
+        wanted = [stamps[index] for index in indexes]
+        with av.open(str(clip)) as file:
             file.streams.video[0].codec_context.thread_type = "AUTO"
-            for index, frame in enumerate(file.decode(video=0)):
-                if index in wanted:
+            for frame in file.decode(video=0):
+                if frame.pts == wanted[0]:
                     yield frame.to_image()
-                if index >= indexes[-1]:
-                    return
+                    wanted.pop(0)
+                    if not wanted:
+                        return
+                elif frame.pts is not None and frame.pts > wanted[0]:
+                    break
     except av.FFmpegError as error:
         raise ToolError(f"can't read {clip}: {error}") from error
+    raise ToolError(f"{clip} is damaged: a frame can't be read. An earlier --to may work")

@@ -17,6 +17,7 @@ from .config import Config
 
 QUEUED_FRAMES = 30  # about 250 MB at 1920x1080, if the encoder falls behind
 MINIMISED_CHECK_SECONDS = 1.0
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)  # HUP: its terminal was closed
 
 
 @dataclass(frozen=True)
@@ -81,19 +82,30 @@ class Lock:
         self._file.flush()
 
 
+def stop_running() -> bool:
+    """Tell the recording that's running to stop. False if there is none."""
+    lock = Lock(_lock_path())
+    if lock.take():
+        lock.release()
+        return False
+    holder = lock.holder()
+    lock.close()
+    if holder is None:
+        raise ToolError("a recording is just starting or stopping; try again")
+    os.kill(holder, signal.SIGTERM)
+    return True
+
+
 def toggle(config: Config, sign: Callable[[str], None] = show_sign) -> Result | None:
     """Record until told to stop, or, if a recording is running, tell it to stop (None)."""
     lock = Lock(_lock_path())
     if not lock.take():
-        holder = lock.holder()
         lock.close()
-        if holder is None:
-            raise ToolError("a recording is just starting or stopping; try again")
-        os.kill(holder, signal.SIGTERM)
+        stop_running()
         return None
 
     stop = threading.Event()
-    previous = {number: signal.signal(number, lambda *_: stop.set()) for number in (signal.SIGTERM, signal.SIGINT)}
+    previous = {number: signal.signal(number, lambda *_: stop.set()) for number in STOP_SIGNALS}
     try:
         target = window.pick(window.list_windows(), config.window)
         path = clips.new_path(config.clips_dir, target.name, datetime.now())
@@ -198,7 +210,12 @@ def record(
         close = getattr(source, "close", None)
         if close:
             close()
-        writer.close()
+        try:
+            writer.close()
+        except Exception as error:
+            failure.append(error)
     if failure:
-        raise ToolError(f"writing the clip failed: {failure[0]}") from failure[0]
+        raise ToolError(f"writing the clip failed ({failure[0]}); what there is of it: {writer.partial}") from failure[
+            0
+        ]
     return Result(path, writer.count, writer.seconds, dropped, why)

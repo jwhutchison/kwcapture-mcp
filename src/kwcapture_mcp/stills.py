@@ -83,7 +83,7 @@ def layout(count: int, width: int, height: int, columns: int | None, edge: int =
         cell = (across, int(width * scale), int(height * scale))
         if cell[1] > best[1]:
             best = cell
-    if best[1] < min(32, width) or best[2] < min(32, height):
+    if max(best[1:]) < min(32, max(width, height)) or min(best[1:]) < 1:
         raise ToolError(f"{count} frames don't fit on one sheet; take fewer, or a shorter part")
     return best
 
@@ -105,9 +105,13 @@ def draw_sheet(images: list[Image.Image], times: list[float], columns: int | Non
     return sheet
 
 
+def _crop_name(crop: Crop | None) -> str:
+    return "-crop-" + "-".join(f"{part:g}" for part in (crop.x, crop.y, crop.width, crop.height)) if crop else ""
+
+
 def write_frames(clip: Path, out_dir: Path, times: list[float], indexes: list[int], crop: Crop | None) -> list[Path]:
     """One PNG a frame, named for its time, in a folder named for the clip."""
-    folder = out_dir / f"{clip.stem}-frames"
+    folder = out_dir / f"{clip.stem}-frames{_crop_name(crop)}"
     folder.mkdir(parents=True, exist_ok=True)
     paths = []
     for index, image in zip(indexes, clips.read_frames(clip, indexes), strict=True):
@@ -125,9 +129,10 @@ def write_sheet(
     sheet = draw_sheet(images, shown, columns)
     out_dir.mkdir(parents=True, exist_ok=True)
     # The name says what's on it, so a second sheet of the same clip doesn't replace the first.
-    name = f"{clip.stem}-sheet-{shown[0]:.2f}-{shown[-1]:.2f}s-{len(shown)}"
-    if crop:
-        name += "-crop-" + "-".join(f"{part:g}" for part in (crop.x, crop.y, crop.width, crop.height))
+    name = f"{clip.stem}-sheet-{shown[0]:.3f}-{shown[-1]:.3f}s-{len(shown)}"
+    if columns:
+        name += f"-columns-{columns}"
+    name += _crop_name(crop)
     path = out_dir / f"{name}.png"
     sheet.save(path)
     return path

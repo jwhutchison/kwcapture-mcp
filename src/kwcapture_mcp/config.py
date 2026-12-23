@@ -47,6 +47,8 @@ def load(path: Path | None = None) -> Config:
         value = values.get(name, 1)
         if isinstance(value, bool) or not isinstance(value, int | float) or not value > 0:
             raise ToolError(f"{path}: {name} must be a number above zero")
+    if not isinstance(values.get("fps", 1), int):
+        raise ToolError(f"{path}: fps must be a whole number")
 
     if "key" in values:
         if not isinstance(values["key"], str):
