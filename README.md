@@ -23,6 +23,15 @@
 > point this at a password manager, a bank, a mail program or a whole browser,** and delete clips
 > you wouldn't show a stranger.
 >
+> **Yes, that means your pictures leave your computer.** It should go without saying, but: use this
+> MCP server with an online model, and every sheet and frame it looks at **is sent to an external
+> service**, Anthropic's in Claude's case, and is kept or not by that service's rules. The same goes
+> for window titles. Nothing here can call them back.
+>
+> **Deleting a clip doesn't delete the pictures already taken from it.** They stay in the
+> conversation, and Claude Code also saves its own copies on your disk with its transcripts, under
+> `~/.claude` or wherever its settings are. Delete those yourself.
+>
 > Letting Claude start a recording or list your windows is **off** until you turn it on, and then
 > **it asks you on your desktop every single time**. Read [What Claude may do](#what-claude-may-do)
 > before you turn it on.
@@ -42,7 +51,8 @@ KWin, Plasma's compositor, lets a program take screenshots only if a `.desktop` 
   or more than one has, it stops with a message.
 - A recording holds whatever that window shows, passwords included.
 - The helper and this tool have no network code of their own. The MCP server talks only over its
-  standard input and output, and opens no port; what Claude asks for, it sends on to its model.
+  standard input and output, and opens no port. The program it talks to does the sending: pictures
+  and titles go on to the model, online or not.
 
 `kwcapture-mcp revoke` takes the permission back.
 
@@ -144,10 +154,6 @@ The last two are missing until you turn them on in the settings, with `allow_rec
 **What this doesn't stop:** a Claude that may run shell commands can run `kwcapture-mcp record` or
 edit your settings there, as any program you run can. Those go by Claude's own permission
 prompts, not by this question. If you let it run commands without asking, that's a way round.
-
-**Deleting a clip doesn't delete what Claude has already seen.** The pictures stay in the
-conversation, and Claude Code also keeps copies of them on disk with its transcripts, under
-`~/.claude` or wherever its settings are.
 
 Text in a recorded window reaches Claude as well, and could be written to mislead it.
 
